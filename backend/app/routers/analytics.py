@@ -1,4 +1,6 @@
 from datetime import date, datetime, time, timezone
+import json
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -496,3 +498,18 @@ def list_schedules(building_code: Optional[str] = None, db: Session = Depends(ge
         b = _get_building(db, building_code)
         q = q.filter(ScheduleRecommendation.building_id == b.id)
     return q.order_by(ScheduleRecommendation.id.desc()).limit(50).all()
+
+
+@router.get("/experiments/results")
+def get_experiment_results():
+    """Returns saved NILM and forecasting experiment JSON artifacts."""
+    results_dir = Path(__file__).resolve().parents[2] / "experiments" / "results"
+    if not results_dir.exists():
+        return {"experiments": []}
+    items = []
+    for path in sorted(results_dir.glob("*.json")):
+        try:
+            items.append(json.loads(path.read_text(encoding="utf-8")))
+        except Exception:
+            continue
+    return {"experiments": items}

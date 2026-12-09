@@ -164,16 +164,26 @@ class Seq2PointNilmModel:
     def fit(self, agg_w: np.ndarray, gt_df: pd.DataFrame) -> "Seq2PointNilmModel":
         self.scale_w = max(float(np.max(agg_w)), 1000.0)
         x = torch.from_numpy(self._make_windows(agg_w))
-        y_np = np.column_stack([gt_df[c].to_numpy(dtype=np.float32) for c in TARGET_CATEGORIES]) / self.scale_w
+        present_mask = torch.tensor(
+            [1.0 if c in gt_df.columns else 0.0 for c in TARGET_CATEGORIES], dtype=torch.float32
+        )
+        y_np = (
+            np.column_stack(
+                [
+                    gt_df[c].to_numpy(dtype=np.float32) if c in gt_df.columns else np.zeros(len(gt_df), dtype=np.float32)
+                    for c in TARGET_CATEGORIES
+                ]
+            )
+            / self.scale_w
+        )
         y = torch.from_numpy(y_np)
 
         opt = torch.optim.Adam(self.net.parameters(), lr=self.lr)
-        loss_fn = nn.L1Loss()
         self.net.train()
         for _ in range(self.epochs):
             opt.zero_grad()
             pred = self.net(x)
-            loss = loss_fn(pred, y)
+            loss = (torch.abs(pred - y) * present_mask).sum() / torch.clamp(present_mask.sum() * len(y), min=1.0)
             loss.backward()
             opt.step()
         return self

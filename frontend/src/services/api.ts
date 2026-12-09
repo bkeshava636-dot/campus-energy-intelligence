@@ -63,6 +63,8 @@ export const api = {
   getForecast: (code: string, sourceType: SourceType) =>
     requestJson<any>(`/api/v1/buildings/${code}/forecast?source_type=${sourceType}`),
 
+  getExperiments: () => requestJson<{ experiments: any[] }>('/api/v1/experiments/results'),
+
   runOptimisation: (payload: {
     building_code: string
     target_date: string

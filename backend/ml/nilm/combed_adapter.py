@@ -89,3 +89,69 @@ def load_combed_directory(
         "available_target_categories": sorted(gt_frames.keys()),
     }
     return agg_df.reset_index(), gt_df, report
+
+
+def load_iiitd_combed_building(
+    building_dir: str | Path,
+    resample_freq: str = "30s",
+) -> Tuple[pd.DataFrame, pd.DataFrame, Dict[str, object]]:
+    """
+    Loads an extracted IIITD COMBED building folder (e.g. data/raw/combed/iiitd/Academic Block).
+    Reads headerless epoch-ms Power.csv files, maps ONLY genuine matching channels
+    ('AHU' -> 'ac', 'Light' -> 'lighting', 'Power Sockets'/'UPS Sockets' -> 'lab_equipment'),
+    and resamples to a uniform interval without fabricating missing categories.
+    """
+    root = Path(building_dir)
+    if not root.exists():
+        raise FileNotFoundError(f"COMBED building dir not found: {root}")
+
+    def _read_power_csv(path: Path) -> pd.Series:
+        raw = pd.read_csv(path, header=None, names=["epoch_ms", "power_w"])
+        raw["ts"] = pd.to_datetime(raw["epoch_ms"], unit="ms", utc=True)
+        raw["power_w"] = pd.to_numeric(raw["power_w"], errors="coerce").clip(lower=0.0)
+        s = raw.dropna(subset=["ts"]).drop_duplicates(subset=["ts"]).set_index("ts")["power_w"].sort_index()
+        return s.resample(resample_freq).mean().ffill(limit=2)
+
+    mains_path = root / "Building Total Mains" / "0" / "Power.csv"
+    if not mains_path.exists():
+        raise FileNotFoundError(f"Missing Building Total Mains Power.csv in {root}")
+
+    agg_series = _read_power_csv(mains_path).dropna()
+
+    # Map genuine submeter channels
+    cat_series: Dict[str, pd.Series] = {}
+    mapped_channels: Dict[str, str] = {}
+    unmapped_channels: list[str] = []
+
+    for power_file in sorted(root.rglob("Power.csv")):
+        rel = power_file.relative_to(root)
+        top_folder = rel.parts[0]
+        if top_folder in ("Building Total Mains", "Floor Total"):
+            continue
+        cat = map_combed_channel(top_folder)
+        if cat is None:
+            unmapped_channels.append(str(rel))
+            continue
+        mapped_channels[str(rel)] = cat
+        s = _read_power_csv(power_file)
+        if cat in cat_series:
+            cat_series[cat] = cat_series[cat].add(s, fill_value=0.0)
+        else:
+            cat_series[cat] = s
+
+    gt_df = pd.DataFrame(cat_series).reindex(agg_series.index).fillna(0.0)
+    agg_df = pd.DataFrame({"ts": agg_series.index, "total_power_w": agg_series.values})
+    gt_out = gt_df.reset_index().rename(columns={"index": "ts"})
+
+    report = {
+        "building_dir": str(root.name),
+        "resample_freq": resample_freq,
+        "mapped_channels": mapped_channels,
+        "unmapped_channels": unmapped_channels,
+        "available_target_categories": sorted(cat_series.keys()),
+        "missing_target_categories": [c for c in ("ac", "lighting", "lab_equipment", "water_pump") if c not in cat_series],
+        "start_ts": str(agg_series.index.min()),
+        "end_ts": str(agg_series.index.max()),
+        "num_samples": int(len(agg_series)),
+    }
+    return agg_df, gt_out, report

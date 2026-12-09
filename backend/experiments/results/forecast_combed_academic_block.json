@@ -1,0 +1,131 @@
+{
+  "experiment_type": "forecasting",
+  "dataset_name": "COMBED (IIIT Delhi - Academic Block Hourly Mains)",
+  "data_provenance": "public_dataset",
+  "sampling_interval": "1h",
+  "train_range": {
+    "start": "2014-06-02 07:00:00+00:00",
+    "end": "2014-06-24 03:00:00+00:00",
+    "hours": 525
+  },
+  "test_range": {
+    "start": "2014-06-24 04:00:00+00:00",
+    "end": "2014-07-01 03:00:00+00:00",
+    "hours": 168
+  },
+  "models": {
+    "seasonal_naive": {
+      "mae_kwh": 7.18,
+      "rmse_kwh": 9.488,
+      "wape_pct": 28.6
+    },
+    "random_forest": {
+      "mae_kwh": 4.533,
+      "rmse_kwh": 5.961,
+      "wape_pct": 18.05
+    },
+    "lightgbm": {
+      "mae_kwh": 4.511,
+      "rmse_kwh": 5.786,
+      "wape_pct": 17.97
+    }
+  },
+  "next_day_24h_lightgbm_kwh": [
+    {
+      "hour": 4,
+      "predicted_kwh": 37.34
+    },
+    {
+      "hour": 5,
+      "predicted_kwh": 42.26
+    },
+    {
+      "hour": 6,
+      "predicted_kwh": 45.95
+    },
+    {
+      "hour": 7,
+      "predicted_kwh": 41.66
+    },
+    {
+      "hour": 8,
+      "predicted_kwh": 43.98
+    },
+    {
+      "hour": 9,
+      "predicted_kwh": 42.79
+    },
+    {
+      "hour": 10,
+      "predicted_kwh": 40.75
+    },
+    {
+      "hour": 11,
+      "predicted_kwh": 40.45
+    },
+    {
+      "hour": 12,
+      "predicted_kwh": 35.45
+    },
+    {
+      "hour": 13,
+      "predicted_kwh": 20.38
+    },
+    {
+      "hour": 14,
+      "predicted_kwh": 22.36
+    },
+    {
+      "hour": 15,
+      "predicted_kwh": 26.27
+    },
+    {
+      "hour": 16,
+      "predicted_kwh": 30.87
+    },
+    {
+      "hour": 17,
+      "predicted_kwh": 31.62
+    },
+    {
+      "hour": 18,
+      "predicted_kwh": 27.19
+    },
+    {
+      "hour": 19,
+      "predicted_kwh": 22.16
+    },
+    {
+      "hour": 20,
+      "predicted_kwh": 18.52
+    },
+    {
+      "hour": 21,
+      "predicted_kwh": 18.5
+    },
+    {
+      "hour": 22,
+      "predicted_kwh": 14.32
+    },
+    {
+      "hour": 23,
+      "predicted_kwh": 13.83
+    },
+    {
+      "hour": 0,
+      "predicted_kwh": 9.67
+    },
+    {
+      "hour": 1,
+      "predicted_kwh": 16.9
+    },
+    {
+      "hour": 2,
+      "predicted_kwh": 23.96
+    },
+    {
+      "hour": 3,
+      "predicted_kwh": 25.23
+    }
+  ]
+}

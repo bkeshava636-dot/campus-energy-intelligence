@@ -5,6 +5,7 @@ import {
   BarChart3,
   CheckCircle2,
   Cpu,
+  FlaskConical,
   Loader2,
   Sun,
   TrendingUp,
@@ -27,7 +28,7 @@ import {
 } from 'recharts'
 import { api, Building, SourceType, WasteAlert } from './services/api'
 
-type Tab = 'overview' | 'appliances' | 'validation' | 'alerts' | 'forecast' | 'optimisation'
+type Tab = 'overview' | 'appliances' | 'validation' | 'alerts' | 'forecast' | 'optimisation' | 'experiments'
 
 const TABS: { id: Tab; label: string; icon: any }[] = [
   { id: 'overview', label: 'Overview', icon: Activity },
@@ -36,6 +37,7 @@ const TABS: { id: Tab; label: string; icon: any }[] = [
   { id: 'alerts', label: 'Waste Detection', icon: AlertTriangle },
   { id: 'forecast', label: 'Demand Forecasting', icon: TrendingUp },
   { id: 'optimisation', label: 'Solar Optimisation', icon: Sun },
+  { id: 'experiments', label: 'Experiment Results', icon: FlaskConical },
 ]
 
 export default function App() {
@@ -53,6 +55,7 @@ export default function App() {
   const [alerts, setAlerts] = useState<WasteAlert[]>([])
   const [forecast, setForecast] = useState<any>(null)
   const [optResult, setOptResult] = useState<any>(null)
+  const [experiments, setExperiments] = useState<any[]>([])
   const [requiredHours, setRequiredHours] = useState<number>(2)
 
   useEffect(() => {
@@ -62,6 +65,10 @@ export default function App() {
         if (data.length > 0) setBuildings(data)
       })
       .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load buildings'))
+    api
+      .getExperiments()
+      .then((res) => setExperiments(res.experiments ?? []))
+      .catch(() => {})
   }, [])
 
   useEffect(() => {
@@ -466,6 +473,91 @@ export default function App() {
                   </div>
                 </div>
               </>
+            )}
+          </div>
+        )}
+
+        {tab === 'experiments' && (
+          <div className="space-y-6">
+            {experiments.length ? (
+              experiments.map((exp, idx) => (
+                <div key={idx} className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-300 uppercase">
+                          {exp.experiment_type}
+                        </span>
+                        <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-xs font-medium text-emerald-300 uppercase">
+                          {exp.data_provenance}
+                        </span>
+                        <span className="text-xs text-slate-400">Interval: {exp.sampling_interval}</span>
+                      </div>
+                      <h2 className="mt-1 text-base font-semibold">{exp.dataset_name}</h2>
+                    </div>
+                    <div className="text-right text-xs text-slate-400">
+                      <p>Train: {exp.train_range?.start?.slice(0, 16)} → {exp.train_range?.end?.slice(0, 16)}</p>
+                      <p>Test: {exp.test_range?.start?.slice(0, 16)} → {exp.test_range?.end?.slice(0, 16)}</p>
+                    </div>
+                  </div>
+
+                  {exp.experiment_type === 'nilm' && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-800 text-slate-400">
+                          <tr>
+                            <th className="py-2 pr-4">Model</th>
+                            <th className="py-2 pr-4">Overall MAE (W)</th>
+                            <th className="py-2 pr-4">Energy Explained</th>
+                            <th className="py-2 pr-4">Residual Energy</th>
+                            <th className="py-2">Category MAE (AC / Light / Lab)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800/60">
+                          {Object.entries(exp.models ?? {}).map(([mName, mVal]: [string, any]) => (
+                            <tr key={mName}>
+                              <td className="py-2 pr-4 font-medium uppercase text-slate-200">{mName}</td>
+                              <td className="py-2 pr-4">{mVal.overall_mae_w}</td>
+                              <td className="py-2 pr-4">{(mVal.fraction_energy_explained * 100).toFixed(1)}%</td>
+                              <td className="py-2 pr-4">{(mVal.residual_fraction * 100).toFixed(1)}%</td>
+                              <td className="py-2 text-slate-300">
+                                {mVal.per_category?.ac?.mae_w ?? '-'} / {mVal.per_category?.lighting?.mae_w ?? '-'} / {mVal.per_category?.lab_equipment?.mae_w ?? '-'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {exp.experiment_type === 'forecasting' && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-800 text-slate-400">
+                          <tr>
+                            <th className="py-2 pr-4">Model</th>
+                            <th className="py-2 pr-4">MAE (kWh)</th>
+                            <th className="py-2 pr-4">RMSE (kWh)</th>
+                            <th className="py-2">WAPE (%)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800/60">
+                          {Object.entries(exp.models ?? {}).map(([mName, mVal]: [string, any]) => (
+                            <tr key={mName}>
+                              <td className="py-2 pr-4 font-medium uppercase text-slate-200">{mName}</td>
+                              <td className="py-2 pr-4">{mVal.mae_kwh}</td>
+                              <td className="py-2 pr-4">{mVal.rmse_kwh}</td>
+                              <td className="py-2">{mVal.wape_pct}%</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ))
+            ) : (
+              <EmptyState message="No experiment result artifacts found in backend/experiments/results/." />
             )}
           </div>
         )}

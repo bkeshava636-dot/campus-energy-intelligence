@@ -139,3 +139,7 @@ def test_full_api_integration():
         )
         assert opt.status_code == 200
         assert len(client.get("/api/v1/optimisation/schedules?building_code=academic_block").json()) > 0
+
+        exp = client.get("/api/v1/experiments/results")
+        assert exp.status_code == 200
+        assert len(exp.json()["experiments"]) >= 2

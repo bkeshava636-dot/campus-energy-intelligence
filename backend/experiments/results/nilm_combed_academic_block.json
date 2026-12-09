@@ -1,0 +1,105 @@
+{
+  "experiment_type": "nilm",
+  "dataset_name": "COMBED (IIIT Delhi - Academic Block)",
+  "data_provenance": "public_dataset",
+  "sampling_interval": "30s",
+  "train_range": {
+    "start": "2014-06-02 07:56:00+00:00",
+    "end": "2014-06-22 12:22:00+00:00",
+    "samples": 58133
+  },
+  "test_range": {
+    "start": "2014-06-22 12:22:30+00:00",
+    "end": "2014-07-01 03:59:30+00:00",
+    "samples": 24915
+  },
+  "available_categories": [
+    "ac",
+    "lab_equipment",
+    "lighting"
+  ],
+  "missing_categories": [
+    "water_pump"
+  ],
+  "mapped_channels": {
+    "AHU\\0\\Power.csv": "ac",
+    "AHU\\1\\Power.csv": "ac",
+    "AHU\\2\\Power.csv": "ac",
+    "AHU\\5\\Power.csv": "ac",
+    "Light\\3\\Power.csv": "lighting",
+    "UPS Sockets\\3\\Power.csv": "lab_equipment"
+  },
+  "unmapped_channels": [
+    "Lifts\\0\\Power.csv",
+    "Power\\3\\Power.csv",
+    "Power Sockets\\3\\Power.csv"
+  ],
+  "models": {
+    "threshold": {
+      "per_category": {
+        "ac": {
+          "mae_w": 7233.91,
+          "normalised_energy_error": 0.7184,
+          "event_f1": 0.781
+        },
+        "lighting": {
+          "mae_w": 1083.21,
+          "normalised_energy_error": 0.2214,
+          "event_f1": 0.8515
+        },
+        "lab_equipment": {
+          "mae_w": 685.29,
+          "normalised_energy_error": 0.2862,
+          "event_f1": 0.8146
+        }
+      },
+      "overall_mae_w": 3000.8,
+      "fraction_energy_explained": 0.7264,
+      "residual_fraction": 0.2817
+    },
+    "fhmm": {
+      "per_category": {
+        "ac": {
+          "mae_w": 6511.57,
+          "normalised_energy_error": 0.7097,
+          "event_f1": 0.7296
+        },
+        "lighting": {
+          "mae_w": 885.2,
+          "normalised_energy_error": 0.1647,
+          "event_f1": 1.0
+        },
+        "lab_equipment": {
+          "mae_w": 489.34,
+          "normalised_energy_error": 0.2517,
+          "event_f1": 1.0
+        }
+      },
+      "overall_mae_w": 2628.7,
+      "fraction_energy_explained": 0.7967,
+      "residual_fraction": 0.2096
+    },
+    "seq2point": {
+      "per_category": {
+        "ac": {
+          "mae_w": 6852.4,
+          "normalised_energy_error": 0.3358,
+          "event_f1": 0.7296
+        },
+        "lighting": {
+          "mae_w": 520.02,
+          "normalised_energy_error": 0.0477,
+          "event_f1": 1.0
+        },
+        "lab_equipment": {
+          "mae_w": 1792.97,
+          "normalised_energy_error": 1.0,
+          "event_f1": 0.0
+        }
+      },
+      "overall_mae_w": 3055.13,
+      "fraction_energy_explained": 0.3722,
+      "residual_fraction": 0.6293
+    }
+  }
+}
