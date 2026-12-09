@@ -221,10 +221,27 @@ def scan_waste_alerts(
     )
 
     found = detect_waste_alerts(nilm_df, open_time=b.open_time, close_time=b.close_time, context_df=ctx_df)
+    created = 0
     for item in found:
-        db.add(WasteAlert(building_id=b.id, **item))
+        existing = (
+            db.query(WasteAlert)
+            .filter_by(
+                building_id=b.id,
+                alert_type=item["alert_type"],
+                detected_at=item["detected_at"],
+            )
+            .first()
+        )
+        if existing:
+            existing.time_range_end = item["time_range_end"]
+            existing.estimated_power_kw = item["estimated_power_kw"]
+            existing.estimated_extra_kwh = item["estimated_extra_kwh"]
+            existing.evidence = item["evidence"]
+        else:
+            db.add(WasteAlert(building_id=b.id, **item))
+            created += 1
     db.commit()
-    return {"alerts_created": len(found)}
+    return {"alerts_created": created, "alerts_detected": len(found)}
 
 
 @router.get("/alerts", response_model=list[WasteAlertOut])
@@ -379,17 +396,20 @@ def run_optimisation(req: OptimiseRequestIn, db: Session = Depends(get_db)):
             base_demand_kw = [6.0 if 9 <= h <= 18 else 2.5 for h in range(24)]
             base_load_source = "default_fallback"
 
-    result = optimise_flexible_schedule(
-        base_demand_kw=base_demand_kw,
-        solar_kw=solar_kw,
-        tariff_inr=tariff_inr,
-        appliance_power_kw=app.rated_power_w / 1000.0,
-        required_hours=req.required_hours,
-        allowed_start_hour=req.allowed_start_hour,
-        allowed_end_hour=req.allowed_end_hour,
-        max_capacity_kw=b.max_capacity_kw,
-        require_contiguous=req.require_contiguous,
-    )
+    try:
+        result = optimise_flexible_schedule(
+            base_demand_kw=base_demand_kw,
+            solar_kw=solar_kw,
+            tariff_inr=tariff_inr,
+            appliance_power_kw=app.rated_power_w / 1000.0,
+            required_hours=req.required_hours,
+            allowed_start_hour=req.allowed_start_hour,
+            allowed_end_hour=req.allowed_end_hour,
+            max_capacity_kw=b.max_capacity_kw,
+            require_contiguous=req.require_contiguous,
+        )
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     sh, sm = map(int, result["recommended_start"].split(":"))
     eh, em = map(int, result["recommended_end"].split(":"))

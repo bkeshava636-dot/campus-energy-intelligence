@@ -353,8 +353,13 @@ export default function DigitalCampusTwin3D() {
   const selectedApp = selectedRoom?.appliances?.find((a: any) => a.id === selectedAppId)
 
   const handleToggleApp = async (appId: string, currentOn: boolean) => {
-    const updated = await api.toggleTwinAppliance(appId, !currentOn)
-    setHierarchy(updated)
+    try {
+      const updated = await api.toggleTwinAppliance(appId, !currentOn)
+      setHierarchy(updated)
+      setError(null)
+    } catch (e: any) {
+      setError(e?.message || 'Failed to toggle appliance in simulator')
+    }
   }
 
   return (

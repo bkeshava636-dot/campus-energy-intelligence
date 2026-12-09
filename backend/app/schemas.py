@@ -1,7 +1,7 @@
 from datetime import date, datetime, time
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 SourceType = Literal["simulated", "combed", "real_hybrid"]
 ApplianceCategory = Literal["ac", "lighting", "lab_equipment", "water_pump", "residual"]
@@ -111,3 +111,15 @@ class OptimiseRequestIn(BaseModel):
     require_contiguous: bool = True
     tariff_override_inr: Optional[list[float]] = None
     solar_override_kw: Optional[list[float]] = None
+
+    @model_validator(mode="after")
+    def validate_schedule_window(self) -> "OptimiseRequestIn":
+        if self.allowed_end_hour <= self.allowed_start_hour:
+            raise ValueError("allowed_end_hour must be greater than allowed_start_hour")
+        if self.required_hours > (self.allowed_end_hour - self.allowed_start_hour):
+            raise ValueError("required_hours exceeds permitted operating window length")
+        if self.tariff_override_inr is not None and len(self.tariff_override_inr) != 24:
+            raise ValueError("tariff_override_inr must contain exactly 24 hourly values")
+        if self.solar_override_kw is not None and len(self.solar_override_kw) != 24:
+            raise ValueError("solar_override_kw must contain exactly 24 hourly values")
+        return self

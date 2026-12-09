@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 import sys
+import threading
 import pandas as pd
 
 SIMULATOR_ROOT = Path(__file__).resolve().parents[2] / "digital_campus_simulator"
@@ -304,7 +305,7 @@ def estimate_categories_from_aggregate(
     aggregate_power_kw: float,
     timestamp: pd.Timestamp,
 ) -> Dict[str, float]:
-    """NILM inference using ONLY aggregate meter readings via FhmmNilmModel (never reads ground truth)."""
+    """NILM inference using ONLY aggregate meter readings via cached FhmmNilmModel (never reads ground truth)."""
     from ml.nilm.inference_service import infer_from_aggregate_records
 
     agg_df = twin_runtime.sim.history.aggregate_meter
@@ -317,7 +318,8 @@ def estimate_categories_from_aggregate(
             for _, r in b_rows.iterrows()
         ]
 
-    pred_df, _ = infer_from_aggregate_records(records, model_name="fhmm", source_type="simulated")
+    model = twin_runtime.get_nilm_model(building_id)
+    pred_df, _ = infer_from_aggregate_records(records, model_name="fhmm", source_type="simulated", fitted_model=model)
     last = pred_df.iloc[-1]
     return {
         "ac_system": round(float(last["ac"]) / 1000.0, 3),
@@ -331,9 +333,10 @@ def estimate_categories_from_aggregate(
 
 
 class TwinRuntime:
-    """Shared simulator + 3D Twin runtime."""
+    """Shared simulator + 3D Twin runtime with thread-safe lock and cached NILM models."""
 
     def __init__(self) -> None:
+        self.lock = threading.Lock()
         self.config, self.layouts, self.app_loc_map = build_campus_hierarchy_and_config()
         self.sim = DigitalCampusSimulator(
             config=self.config,
@@ -341,7 +344,22 @@ class TwinRuntime:
             max_history_steps=360,
         )
         self.last_state_change: Dict[str, str] = {}
+        self._nilm_models: Dict[str, object] = {}
         self.sim.advance_time(24)
+
+    def get_nilm_model(self, building_id: str):
+        if building_id not in self._nilm_models:
+            from ml.nilm.models import FhmmNilmModel
+
+            model = FhmmNilmModel()
+            b_cfg = self.config.buildings.get(building_id)
+            if b_cfg is not None:
+                has_pump = any(a.category == "water_pump" for a in b_cfg.appliances)
+                if not has_pump:
+                    model.active_categories = ["ac", "lighting", "lab_equipment"]
+                    model.states["water_pump"] = [0.0]
+            self._nilm_models[building_id] = model
+        return self._nilm_models[building_id]
 
 
 twin_runtime = TwinRuntime()

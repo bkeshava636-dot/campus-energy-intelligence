@@ -221,42 +221,45 @@ def toggle_appliance(appliance_id: str, req: ApplianceStateRequest) -> Dict[str,
     if target is None:
         raise HTTPException(status_code=404, detail="Appliance config missing")
 
-    target.enabled = bool(req.enabled)
-    twin_runtime.sim.events = [ev for ev in twin_runtime.sim.events if ev.scenario_id != f"manual_on_{appliance_id}"]
-    if req.enabled:
-        now = twin_runtime.sim.current_time
-        sc_type = "ac_after_hours" if target.category == "ac_system" else "unexpected_overnight"
-        twin_runtime.sim.add_scenario(
-            ScenarioEvent(
-                scenario_id=f"manual_on_{appliance_id}",
-                scenario_type=sc_type,
-                building_id=bid,
-                affected_appliance_id=appliance_id,
-                start_timestamp=now,
-                end_timestamp=now + pd.Timedelta(hours=6),
+    with twin_runtime.lock:
+        target.enabled = bool(req.enabled)
+        twin_runtime.sim.events = [ev for ev in twin_runtime.sim.events if ev.scenario_id != f"manual_on_{appliance_id}"]
+        if req.enabled:
+            now = twin_runtime.sim.current_time
+            sc_type = "ac_after_hours" if target.category == "ac_system" else "unexpected_overnight"
+            twin_runtime.sim.add_scenario(
+                ScenarioEvent(
+                    scenario_id=f"manual_on_{appliance_id}",
+                    scenario_type=sc_type,
+                    building_id=bid,
+                    affected_appliance_id=appliance_id,
+                    start_timestamp=now,
+                    end_timestamp=now + pd.Timedelta(hours=6),
+                )
             )
-        )
-    twin_runtime.last_state_change[appliance_id] = twin_runtime.sim.current_time.isoformat()
-    twin_runtime.sim.advance_time(1)
+        twin_runtime.last_state_change[appliance_id] = twin_runtime.sim.current_time.isoformat()
+        twin_runtime.sim.advance_time(1)
+    sync_twin_to_db()
     return get_twin_hierarchy()
 
 
 @router.post("/control")
 def control_sim(req: SimulatorControlRequest) -> Dict[str, Any]:
     act = req.action.lower()
-    if act == "start":
-        twin_runtime.sim.start()
-    elif act == "pause":
-        twin_runtime.sim.pause()
-    elif act == "resume":
-        twin_runtime.sim.resume()
-    elif act == "reset":
-        twin_runtime.sim.reset()
-        twin_runtime.sim.advance_time(6)
-    elif act == "step":
-        twin_runtime.sim.advance_time(max(1, min(req.steps, 60)))
-    else:
-        raise HTTPException(status_code=400, detail="Unsupported action")
+    with twin_runtime.lock:
+        if act == "start":
+            twin_runtime.sim.start()
+        elif act == "pause":
+            twin_runtime.sim.pause()
+        elif act == "resume":
+            twin_runtime.sim.resume()
+        elif act == "reset":
+            twin_runtime.sim.reset()
+            twin_runtime.sim.advance_time(6)
+        elif act == "step":
+            twin_runtime.sim.advance_time(max(1, min(req.steps, 60)))
+        else:
+            raise HTTPException(status_code=400, detail="Unsupported action")
     sync_twin_to_db()
     return get_twin_hierarchy()
 
@@ -265,27 +268,29 @@ def control_sim(req: SimulatorControlRequest) -> Dict[str, Any]:
 def inject_twin_scenario(req: ScenarioInjectRequest) -> Dict[str, Any]:
     if req.building_id not in twin_runtime.layouts:
         raise HTTPException(status_code=404, detail="Unknown building_id")
-    now = twin_runtime.sim.current_time
-    ev = ScenarioEvent(
-        scenario_id=f"sc_{uuid.uuid4().hex[:6]}",
-        scenario_type=req.scenario_type,
-        building_id=req.building_id,
-        affected_appliance_id=req.affected_appliance_id,
-        start_timestamp=now,
-        end_timestamp=now + pd.Timedelta(minutes=req.duration_minutes),
-        intensity=req.intensity,
-        include_pump_telemetry=req.include_pump_telemetry,
-    )
-    twin_runtime.sim.add_scenario(ev)
-    twin_runtime.sim.advance_time(2)
+    with twin_runtime.lock:
+        now = twin_runtime.sim.current_time
+        ev = ScenarioEvent(
+            scenario_id=f"sc_{uuid.uuid4().hex[:6]}",
+            scenario_type=req.scenario_type,
+            building_id=req.building_id,
+            affected_appliance_id=req.affected_appliance_id,
+            start_timestamp=now,
+            end_timestamp=now + pd.Timedelta(minutes=req.duration_minutes),
+            intensity=req.intensity,
+            include_pump_telemetry=req.include_pump_telemetry,
+        )
+        twin_runtime.sim.add_scenario(ev)
+        twin_runtime.sim.advance_time(2)
     sync_twin_to_db()
     return get_twin_hierarchy()
 
 
 @router.delete("/scenarios")
 def clear_twin_scenarios() -> Dict[str, Any]:
-    twin_runtime.sim.clear_scenarios()
-    twin_runtime.sim.advance_time(1)
+    with twin_runtime.lock:
+        twin_runtime.sim.clear_scenarios()
+        twin_runtime.sim.advance_time(1)
     return {"status": "cleared"}
 
 
@@ -349,7 +354,10 @@ def sync_twin_to_db() -> Dict[str, Any]:
                     continue
                 ts = pd.Timestamp(r["timestamp"]).to_pydatetime().replace(tzinfo=timezone.utc)
                 ex = db.query(TelemetryContext).filter_by(building_id=bid, ts=ts, source_type="simulated").first()
-                if not ex:
+                if ex:
+                    ex.water_flow_lpm = float(r["water_flow_lpm"])
+                    ex.water_level_pct = float(r["water_level_pct"])
+                else:
                     db.add(TelemetryContext(building_id=bid, ts=ts, water_flow_lpm=float(r["water_flow_lpm"]), water_level_pct=float(r["water_level_pct"]), source_type="simulated"))
 
         db.commit()
