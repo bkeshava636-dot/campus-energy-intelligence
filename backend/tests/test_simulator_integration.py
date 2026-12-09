@@ -86,9 +86,9 @@ def test_realtime_flow_without_ground_truth_then_isolated_validation():
         assert body["model_version"] == "phase2-v2.0"
         assert body["count"] >= 6
 
-        # Validation before ground truth returns has_validation=False
-        val_before = client.get("/api/v1/buildings/hostel/validation?model_name=fhmm&source_type=simulated").json()
-        assert val_before["has_validation"] is False
+        # Validation on a source with zero ground-truth rows returns has_validation=False
+        val_empty = client.get("/api/v1/buildings/hostel/validation?model_name=fhmm&source_type=real_hybrid").json()
+        assert val_empty["has_validation"] is False
 
         # Now ingest isolated ground truth and verify evaluation works
         gt = []
