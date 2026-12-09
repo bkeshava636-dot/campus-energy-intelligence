@@ -80,6 +80,11 @@ class WasteAlertOut(BaseModel):
     id: int
     building_id: int
     detected_at: datetime
+    time_range_start: Optional[datetime] = None
+    time_range_end: Optional[datetime] = None
+    alert_type: str = "general_anomaly"
+    severity: str = "medium"
+    confidence: str = "medium"
     category: str
     issue_title: str
     estimated_power_kw: float
@@ -102,3 +107,7 @@ class OptimiseRequestIn(BaseModel):
     required_hours: int = Field(default=2, ge=1, le=12)
     allowed_start_hour: int = Field(default=6, ge=0, le=23)
     allowed_end_hour: int = Field(default=22, ge=1, le=24)
+    peak_dc_kw: float = Field(default=15.0, ge=1.0, le=500.0)
+    require_contiguous: bool = True
+    tariff_override_inr: Optional[list[float]] = None
+    solar_override_kw: Optional[list[float]] = None

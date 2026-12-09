@@ -20,12 +20,16 @@ def optimise_flexible_schedule(
     allowed_start_hour: int = 6,
     allowed_end_hour: int = 22,
     max_capacity_kw: float = 35.0,
+    require_contiguous: bool = True,
 ) -> Dict[str, object]:
     """
-    Finds the optimal contiguous or non-contiguous operating hours for a flexible
-    load (e.g., Water Pump A) minimising net grid import cost:
+    Finds the optimal operating hours for a flexible load (e.g., Water Pump A)
+    minimising net grid import cost:
         sum_t tariff[t] * max(0, base_demand[t] + x[t]*P_app - solar[t])
     """
+    if allowed_end_hour - allowed_start_hour < required_hours:
+        raise ValueError("Allowed operating window is shorter than required_hours.")
+
     horizon = 24
     scale = 100  # integer scaling for CP-SAT
 
@@ -35,6 +39,14 @@ def optimise_flexible_schedule(
 
     # Required run duration
     model.Add(sum(x) == required_hours)
+
+    # Contiguous block constraint: at most 1 start transition (0 -> 1)
+    if require_contiguous and required_hours > 1:
+        starts = [model.NewBoolVar(f"start_{t}") for t in range(horizon)]
+        model.Add(starts[0] == x[0])
+        for t in range(1, horizon):
+            model.Add(starts[t] >= x[t] - x[t - 1])
+        model.Add(sum(starts) <= 1)
 
     # Permitted operating window & building capacity constraints
     for t in range(horizon):

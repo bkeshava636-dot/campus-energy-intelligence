@@ -78,3 +78,53 @@ def train_and_evaluate_forecasters(
     }
     metrics = {name: evaluate_forecast(y_test, p) for name, p in preds.items()}
     return preds, metrics, test_df
+
+
+def predict_next_day_24h(
+    hourly_df: pd.DataFrame,
+    next_day_temps_c: list[float] | None = None,
+    is_holiday: bool = False,
+) -> pd.DataFrame:
+    """
+    Fits LightGBM, Random Forest, and Seasonal Naive on all available hourly history
+    and produces a 24-hour next-day demand forecast.
+    """
+    df = prepare_hourly_features(hourly_df)
+    x_all, y_all = df[FEATURE_COLS], df["kwh"].to_numpy()
+
+    rf = RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1)
+    rf.fit(x_all, y_all)
+    gbm = lgb.LGBMRegressor(n_estimators=150, learning_rate=0.05, random_state=42, verbose=-1)
+    gbm.fit(x_all, y_all)
+
+    last_ts = pd.to_datetime(df["ts"].iloc[-1])
+    next_start = (last_ts + pd.Timedelta(hours=1)).floor("h")
+    future_ts = pd.date_range(next_start, periods=24, freq="1h")
+
+    recent_24 = df["kwh"].iloc[-24:].to_numpy()
+    if len(recent_24) < 24:
+        recent_24 = np.pad(recent_24, (24 - len(recent_24), 0), mode="edge")
+    recent_168 = df["kwh"].iloc[-168:-144].to_numpy() if len(df) >= 168 else recent_24
+    rolling_mean = float(np.mean(recent_24))
+
+    rows = []
+    for h_idx, fts in enumerate(future_ts):
+        temp = float(next_day_temps_c[h_idx]) if next_day_temps_c and len(next_day_temps_c) == 24 else 26.0
+        rows.append(
+            {
+                "ts": fts,
+                "hour_of_day": fts.hour,
+                "day_of_week": fts.day_of_week,
+                "is_weekend": int(fts.day_of_week >= 5),
+                "is_holiday": int(is_holiday),
+                "temp_c": temp,
+                "lag_24h": float(recent_24[h_idx]),
+                "lag_168h": float(recent_168[h_idx]),
+                "rolling_24h_mean": rolling_mean,
+            }
+        )
+    fut_df = pd.DataFrame(rows)
+    fut_df["seasonal_naive_kwh"] = np.clip(fut_df["lag_168h"].to_numpy(), 0.0, None)
+    fut_df["random_forest_kwh"] = np.clip(rf.predict(fut_df[FEATURE_COLS]), 0.0, None)
+    fut_df["lightgbm_kwh"] = np.clip(gbm.predict(fut_df[FEATURE_COLS]), 0.0, None)
+    return fut_df[["ts", "hour_of_day", "seasonal_naive_kwh", "random_forest_kwh", "lightgbm_kwh"]]

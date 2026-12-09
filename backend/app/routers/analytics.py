@@ -12,6 +12,7 @@ from app.models import (
     AggregateMeterReading,
     Appliance,
     Building,
+    DemandForecast,
     EvaluationRun,
     GroundTruthSubmeterReading,
     NilmPrediction,
@@ -22,7 +23,7 @@ from app.models import (
 from app.schemas import AlertActionIn, BuildingOut, NilmPredictionOut, OptimiseRequestIn, WasteAlertOut
 from ml.anomaly.detector import detect_waste_alerts
 from ml.evaluation.metrics import evaluate_nilm
-from ml.forecasting.models import train_and_evaluate_forecasters
+from ml.forecasting.models import predict_next_day_24h, train_and_evaluate_forecasters
 from ml.forecasting.solar_weather import build_solar_tariff_day
 from ml.nilm.models import FhmmNilmModel, Seq2PointNilmModel, ThresholdNilmModel
 from ml.optimisation.scheduler import optimise_flexible_schedule
@@ -346,6 +347,31 @@ def get_demand_forecast(
         return {"has_forecast": False, "message": "Need at least 48 hourly points after resampling."}
 
     preds, metrics, test_df = train_and_evaluate_forecasters(hourly, test_hours=min(24, len(hourly) // 3))
+    next_day_df = predict_next_day_24h(hourly)
+
+    # Persist next-day LightGBM forecast
+    for _, row in next_day_df.iterrows():
+        t_date = pd.to_datetime(row["ts"]).date()
+        hr = int(row["hour_of_day"])
+        existing = (
+            db.query(DemandForecast)
+            .filter_by(building_id=b.id, target_date=t_date, hour_of_day=hr, model_name="lightgbm")
+            .first()
+        )
+        if existing:
+            existing.predicted_kwh = float(row["lightgbm_kwh"])
+        else:
+            db.add(
+                DemandForecast(
+                    building_id=b.id,
+                    target_date=t_date,
+                    hour_of_day=hr,
+                    model_name="lightgbm",
+                    predicted_kwh=float(row["lightgbm_kwh"]),
+                )
+            )
+    db.commit()
+
     series = []
     for i in range(len(test_df)):
         series.append(
@@ -357,7 +383,23 @@ def get_demand_forecast(
                 "lightgbm_kwh": round(float(preds["lightgbm"][i]), 2),
             }
         )
-    return {"has_forecast": True, "source_type": source_type, "metrics": metrics, "series": series}
+    next_day_series = [
+        {
+            "ts": pd.to_datetime(r["ts"]).isoformat(),
+            "hour_of_day": int(r["hour_of_day"]),
+            "seasonal_naive_kwh": round(float(r["seasonal_naive_kwh"]), 2),
+            "random_forest_kwh": round(float(r["random_forest_kwh"]), 2),
+            "lightgbm_kwh": round(float(r["lightgbm_kwh"]), 2),
+        }
+        for _, r in next_day_df.iterrows()
+    ]
+    return {
+        "has_forecast": True,
+        "source_type": source_type,
+        "metrics": metrics,
+        "series": series,
+        "next_day_series": next_day_series,
+    }
 
 
 @router.post("/optimisation/run")
@@ -371,11 +413,46 @@ def run_optimisation(req: OptimiseRequestIn, db: Session = Depends(get_db)):
     if not app:
         raise HTTPException(status_code=404, detail=f"Appliance '{req.appliance_name}' not found in '{req.building_code}'")
 
-    solar_day = build_solar_tariff_day(req.target_date, settings.campus_latitude, settings.campus_longitude)
-    solar_kw = [row["predicted_solar_kw"] for row in solar_day]
-    tariff_inr = [row["tariff_inr_per_kwh"] for row in solar_day]
-    # Base load profile (kW)
-    base_demand_kw = [6.0 if 9 <= h <= 18 else 2.5 for h in range(24)]
+    solar_day = build_solar_tariff_day(
+        req.target_date, settings.campus_latitude, settings.campus_longitude, peak_dc_kw=req.peak_dc_kw
+    )
+    solar_kw = (
+        req.solar_override_kw
+        if (req.solar_override_kw and len(req.solar_override_kw) == 24)
+        else [row["predicted_solar_kw"] for row in solar_day]
+    )
+    tariff_inr = (
+        req.tariff_override_inr
+        if (req.tariff_override_inr and len(req.tariff_override_inr) == 24)
+        else [row["tariff_inr_per_kwh"] for row in solar_day]
+    )
+
+    # Prefer persisted LightGBM forecast -> historical hourly mean -> explicit default fallback
+    fcst_rows = (
+        db.query(DemandForecast)
+        .filter_by(building_id=b.id, target_date=req.target_date, model_name="lightgbm")
+        .order_by(DemandForecast.hour_of_day.asc())
+        .all()
+    )
+    if len(fcst_rows) == 24:
+        base_demand_kw = [r.predicted_kwh for r in fcst_rows]
+        base_load_source = "forecast"
+    else:
+        aggs = (
+            db.query(AggregateMeterReading)
+            .filter_by(building_id=b.id)
+            .order_by(AggregateMeterReading.ts.desc())
+            .limit(24 * 7)
+            .all()
+        )
+        if aggs:
+            agg_df = pd.DataFrame([{"hr": a.ts.hour, "kw": a.total_power_w / 1000.0} for a in aggs])
+            hourly_mean = agg_df.groupby("hr")["kw"].mean().to_dict()
+            base_demand_kw = [round(float(hourly_mean.get(h, 4.0)), 2) for h in range(24)]
+            base_load_source = "historical_mean"
+        else:
+            base_demand_kw = [6.0 if 9 <= h <= 18 else 2.5 for h in range(24)]
+            base_load_source = "default_fallback"
 
     result = optimise_flexible_schedule(
         base_demand_kw=base_demand_kw,
@@ -386,6 +463,7 @@ def run_optimisation(req: OptimiseRequestIn, db: Session = Depends(get_db)):
         allowed_start_hour=req.allowed_start_hour,
         allowed_end_hour=req.allowed_end_hour,
         max_capacity_kw=b.max_capacity_kw,
+        require_contiguous=req.require_contiguous,
     )
 
     sh, sm = map(int, result["recommended_start"].split(":"))
@@ -404,7 +482,11 @@ def run_optimisation(req: OptimiseRequestIn, db: Session = Depends(get_db)):
     )
     db.add(rec)
     db.commit()
-    return {"recommendation": result, "hourly_profile": solar_day}
+    return {
+        "recommendation": result,
+        "base_load_source": base_load_source,
+        "hourly_profile": solar_day,
+    }
 
 
 @router.get("/optimisation/schedules")

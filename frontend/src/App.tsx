@@ -5,6 +5,7 @@ import {
   BarChart3,
   CheckCircle2,
   Cpu,
+  Loader2,
   Sun,
   TrendingUp,
   XCircle,
@@ -24,17 +25,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { api, Building, SourceType, WasteAlert } from './services/api'
 
 type Tab = 'overview' | 'appliances' | 'validation' | 'alerts' | 'forecast' | 'optimisation'
-
-interface Building {
-  id: number
-  code: string
-  name: string
-  open_time: string
-  close_time: string
-  max_capacity_kw: number
-}
 
 const TABS: { id: Tab; label: string; icon: any }[] = [
   { id: 'overview', label: 'Overview', icon: Activity },
@@ -49,77 +42,84 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('overview')
   const [buildings, setBuildings] = useState<Building[]>([])
   const [selectedCode, setSelectedCode] = useState<string>('computer_lab')
-  const [sourceType, setSourceType] = useState<'simulated' | 'combed' | 'real_hybrid'>('simulated')
+  const [sourceType, setSourceType] = useState<SourceType>('simulated')
+
+  const [loading, setLoading] = useState<boolean>(false)
+  const [error, setError] = useState<string | null>(null)
 
   const [overview, setOverview] = useState<any>(null)
   const [nilmData, setNilmData] = useState<any[]>([])
   const [validation, setValidation] = useState<any>(null)
-  const [alerts, setAlerts] = useState<any[]>([])
+  const [alerts, setAlerts] = useState<WasteAlert[]>([])
   const [forecast, setForecast] = useState<any>(null)
   const [optResult, setOptResult] = useState<any>(null)
+  const [requiredHours, setRequiredHours] = useState<number>(2)
 
   useEffect(() => {
-    fetch('/api/v1/buildings')
-      .then((r) => r.json())
+    api
+      .getBuildings()
       .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setBuildings(data)
-        }
+        if (data.length > 0) setBuildings(data)
       })
-      .catch(() => {})
+      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load buildings'))
   }, [])
 
   useEffect(() => {
-    const q = `source_type=${sourceType}`
-    fetch(`/api/v1/buildings/${selectedCode}/overview?${q}`)
-      .then((r) => r.json())
-      .then(setOverview)
-      .catch(() => {})
+    let cancelled = false
+    setLoading(true)
+    setError(null)
 
-    fetch(`/api/v1/buildings/${selectedCode}/nilm?model_name=fhmm&${q}`)
-      .then((r) => r.json())
-      .then((d) => setNilmData(Array.isArray(d) ? d : []))
-      .catch(() => {})
+    Promise.all([
+      api.getOverview(selectedCode, sourceType),
+      api.getNilm(selectedCode, sourceType),
+      api.getValidation(selectedCode, sourceType),
+      api.getAlerts(selectedCode),
+      api.getForecast(selectedCode, sourceType),
+    ])
+      .then(([ov, nilm, val, al, fc]) => {
+        if (cancelled) return
+        setOverview(ov)
+        setNilmData(nilm)
+        setValidation(val)
+        setAlerts(al)
+        setForecast(fc)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to fetch building analytics')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
 
-    fetch(`/api/v1/buildings/${selectedCode}/validation?model_name=fhmm&${q}`)
-      .then((r) => r.json())
-      .then(setValidation)
-      .catch(() => {})
-
-    fetch(`/api/v1/alerts?building_code=${selectedCode}`)
-      .then((r) => r.json())
-      .then((d) => setAlerts(Array.isArray(d) ? d : []))
-      .catch(() => {})
-
-    fetch(`/api/v1/buildings/${selectedCode}/forecast?${q}`)
-      .then((r) => r.json())
-      .then(setForecast)
-      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
   }, [selectedCode, sourceType])
 
   const handleAlertAction = async (id: number, status: 'confirmed' | 'rejected') => {
-    await fetch(`/api/v1/alerts/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, reviewed_by: 'campus_admin' }),
-    })
-    setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)))
+    try {
+      const updated = await api.updateAlert(id, status)
+      setAlerts((prev) => prev.map((a) => (a.id === id ? updated : a)))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update alert')
+    }
   }
 
   const runSolarOptimisation = async () => {
-    const today = new Date().toISOString().slice(0, 10)
-    const res = await fetch('/api/v1/optimisation/run', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    setError(null)
+    try {
+      const today = new Date().toISOString().slice(0, 10)
+      const res = await api.runOptimisation({
         building_code: selectedCode,
         target_date: today,
         appliance_name: 'Water Pump A',
-        required_hours: 2,
-      }),
-    })
-    if (res.ok) {
-      setOptResult(await res.json())
+        required_hours: requiredHours,
+        allowed_start_hour: 6,
+        allowed_end_hour: 22,
+      })
+      setOptResult(res)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Optimisation failed')
     }
   }
 
@@ -140,12 +140,13 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-3">
+            {loading && <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />}
             <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
               Source: {sourceType.toUpperCase()}
             </span>
             <select
               value={sourceType}
-              onChange={(e) => setSourceType(e.target.value as any)}
+              onChange={(e) => setSourceType(e.target.value as SourceType)}
               className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm"
             >
               <option value="simulated">Simulated</option>
@@ -195,6 +196,12 @@ export default function App() {
       </nav>
 
       <main className="mx-auto max-w-7xl p-6">
+        {error && (
+          <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+            {error}
+          </div>
+        )}
+
         {tab === 'overview' && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -302,17 +309,26 @@ export default function App() {
                 <div key={a.id} className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="rounded bg-rose-500/15 px-2 py-0.5 text-xs font-medium text-rose-300 uppercase">
                           {a.category}
                         </span>
-                        <span className="text-xs text-slate-400">{new Date(a.detected_at).toLocaleString()}</span>
+                        <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-300 uppercase">
+                          Severity: {a.severity}
+                        </span>
+                        <span className="rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
+                          Confidence: {a.confidence}
+                        </span>
+                        <span className="text-xs text-slate-400">
+                          {new Date(a.time_range_start ?? a.detected_at).toLocaleString()}
+                          {a.time_range_end ? ` – ${new Date(a.time_range_end).toLocaleTimeString()}` : ''}
+                        </span>
                       </div>
                       <h3 className="mt-2 text-base font-semibold">{a.issue_title}</h3>
                       <p className="mt-1 text-sm text-slate-400">
                         Est. Power: {a.estimated_power_kw} kW • Extra Energy: {a.estimated_extra_kwh ?? '-'} kWh
                       </p>
-                      <p className="mt-1 text-xs text-slate-500">Suggested Action: {a.suggested_action}</p>
+                      <p className="mt-1 text-xs text-slate-500">Verification Action: {a.suggested_action}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       {a.status === 'pending_confirmation' ? (
@@ -349,23 +365,15 @@ export default function App() {
           <div className="space-y-6">
             {forecast?.has_forecast ? (
               <>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <KpiCard
-                    title="LightGBM MAE"
-                    value={`${forecast.metrics.lightgbm.mae_kwh} kWh`}
-                  />
-                  <KpiCard
-                    title="LightGBM WAPE"
-                    value={`${forecast.metrics.lightgbm.wape_pct}%`}
-                  />
-                  <KpiCard
-                    title="Seasonal Naive WAPE"
-                    value={`${forecast.metrics.seasonal_naive.wape_pct}%`}
-                  />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+                  <KpiCard title="LightGBM MAE" value={`${forecast.metrics.lightgbm.mae_kwh} kWh`} />
+                  <KpiCard title="LightGBM RMSE" value={`${forecast.metrics.lightgbm.rmse_kwh} kWh`} />
+                  <KpiCard title="LightGBM WAPE" value={`${forecast.metrics.lightgbm.wape_pct}%`} />
+                  <KpiCard title="Seasonal Naive WAPE" value={`${forecast.metrics.seasonal_naive.wape_pct}%`} />
                 </div>
                 <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
                   <h2 className="mb-4 text-sm font-semibold text-slate-300">
-                    Held-Out Demand Forecast Comparison (24h Horizon)
+                    Held-Out Test: Prediction vs. Actual
                   </h2>
                   <div className="h-72">
                     <ResponsiveContainer width="100%" height="100%">
@@ -392,23 +400,41 @@ export default function App() {
 
         {tab === 'optimisation' && (
           <div className="space-y-6">
-            <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
               <div>
                 <h2 className="text-base font-semibold">Solar & Tariff-Aware Scheduling (OR-Tools)</h2>
                 <p className="text-xs text-slate-400">
-                  Recommendations only — no physical equipment control actuation.
+                  Advisory recommendations only — no physical equipment control actuation.
                 </p>
               </div>
-              <button
-                onClick={runSolarOptimisation}
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium hover:bg-emerald-500"
-              >
-                Optimise Water Pump A
-              </button>
+              <div className="flex items-center gap-3">
+                <label className="text-xs text-slate-400">
+                  Pump Run (hrs):
+                  <input
+                    type="number"
+                    min={1}
+                    max={8}
+                    value={requiredHours}
+                    onChange={(e) => setRequiredHours(Number(e.target.value) || 2)}
+                    className="ml-2 w-16 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-sm text-slate-100"
+                  />
+                </label>
+                <button
+                  onClick={runSolarOptimisation}
+                  className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium hover:bg-emerald-500"
+                >
+                  Optimise Water Pump A
+                </button>
+              </div>
             </div>
 
             {optResult && (
               <>
+                {optResult.base_load_source === 'default_fallback' && (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+                    Temporary Development Data Notice: No building forecast or meter history found yet, so optimisation used the default base-load profile.
+                  </div>
+                )}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <KpiCard
                     title="Recommended Window"
