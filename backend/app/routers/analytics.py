@@ -15,8 +15,6 @@ from app.models import (
     Appliance,
     Building,
     DemandForecast,
-    EvaluationRun,
-    GroundTruthSubmeterReading,
     NilmPrediction,
     ScheduleRecommendation,
     TelemetryContext,
@@ -24,10 +22,10 @@ from app.models import (
 )
 from app.schemas import AlertActionIn, BuildingOut, NilmPredictionOut, OptimiseRequestIn, WasteAlertOut
 from ml.anomaly.detector import detect_waste_alerts
-from ml.evaluation.metrics import evaluate_nilm
+from ml.evaluation.validation_service import evaluate_building_nilm
 from ml.forecasting.models import predict_next_day_24h, train_and_evaluate_forecasters
 from ml.forecasting.solar_weather import build_solar_tariff_day
-from ml.nilm.models import FhmmNilmModel, Seq2PointNilmModel, ThresholdNilmModel
+from ml.nilm.inference_service import infer_from_aggregate_records
 from ml.optimisation.scheduler import optimise_flexible_schedule
 
 router = APIRouter(prefix="/api/v1", tags=["Analytics"])
@@ -99,7 +97,7 @@ def run_nilm_inference(
     source_type: str = Query("simulated"),
     db: Session = Depends(get_db),
 ):
-    """Runs NILM inference strictly from aggregate_meter_readings."""
+    """Runs NILM inference strictly from aggregate_meter_readings (never accesses ground truth)."""
     b = _get_building(db, code)
     agg_rows = (
         db.query(AggregateMeterReading)
@@ -110,33 +108,15 @@ def run_nilm_inference(
     if not agg_rows:
         raise HTTPException(status_code=400, detail="No aggregate meter readings found for this building.")
 
-    agg_w = np.array([r.total_power_w for r in agg_rows], dtype=float)
-    model_cls = {"threshold": ThresholdNilmModel, "fhmm": FhmmNilmModel, "seq2point": Seq2PointNilmModel}[model_name]
-    model = model_cls()
+    agg_records = [{"ts": r.ts, "total_power_w": r.total_power_w} for r in agg_rows]
+    pred_df, meta = infer_from_aggregate_records(agg_records, model_name=model_name, source_type=source_type)
 
-    # Optional offline fit if isolated ground truth exists for training
-    gt_rows = (
-        db.query(GroundTruthSubmeterReading)
-        .filter_by(building_id=b.id, source_type=source_type)
-        .order_by(GroundTruthSubmeterReading.ts.asc())
-        .all()
-    )
-    if gt_rows:
-        gt_df = pd.DataFrame([{"ts": r.ts, "category": r.category, "w": r.actual_power_w} for r in gt_rows])
-        gt_pivot = gt_df.pivot_table(index="ts", columns="category", values="w", fill_value=0.0)
-        agg_idx = pd.DataFrame({"ts": [r.ts for r in agg_rows], "agg": agg_w}).set_index("ts")
-        joined = agg_idx.join(gt_pivot, how="inner")
-        if len(joined) >= 20:
-            split = int(len(joined) * 0.7)
-            model.fit(joined["agg"].to_numpy()[:split], joined.iloc[:split])
-
-    # Inference uses ONLY agg_w
-    pred_df = model.predict(agg_w)
-    for idx, r in enumerate(agg_rows):
+    for idx in range(len(pred_df)):
         row = pred_df.iloc[idx]
+        ts_val = pd.to_datetime(row["ts"]).to_pydatetime()
         existing = (
             db.query(NilmPrediction)
-            .filter_by(building_id=b.id, ts=r.ts, model_name=model_name, source_type=source_type)
+            .filter_by(building_id=b.id, ts=ts_val, model_name=model_name, source_type=source_type)
             .first()
         )
         vals = dict(
@@ -150,9 +130,18 @@ def run_nilm_inference(
             for k, v in vals.items():
                 setattr(existing, k, v)
         else:
-            db.add(NilmPrediction(building_id=b.id, ts=r.ts, model_name=model_name, source_type=source_type, **vals))
+            db.add(NilmPrediction(building_id=b.id, ts=ts_val, model_name=model_name, source_type=source_type, **vals))
     db.commit()
-    return {"status": "ok", "building_code": code, "model_name": model_name, "count": len(agg_rows)}
+    return {
+        "status": "ok",
+        "building_code": code,
+        "model_name": meta.model_name,
+        "model_version": meta.model_version,
+        "source_type": meta.source_type,
+        "window_size": meta.window_size,
+        "incomplete_window_padded": meta.incomplete_window_padded,
+        "count": meta.input_samples,
+    }
 
 
 @router.get("/buildings/{code}/nilm", response_model=list[NilmPredictionOut])
@@ -182,73 +171,7 @@ def get_nilm_validation(
     db: Session = Depends(get_db),
 ):
     b = _get_building(db, code)
-    preds = (
-        db.query(NilmPrediction)
-        .filter_by(building_id=b.id, model_name=model_name, source_type=source_type)
-        .order_by(NilmPrediction.ts.asc())
-        .all()
-    )
-    gts = (
-        db.query(GroundTruthSubmeterReading)
-        .filter_by(building_id=b.id, source_type=source_type)
-        .order_by(GroundTruthSubmeterReading.ts.asc())
-        .all()
-    )
-    aggs = (
-        db.query(AggregateMeterReading)
-        .filter_by(building_id=b.id, source_type=source_type)
-        .order_by(AggregateMeterReading.ts.asc())
-        .all()
-    )
-    if not preds or not gts or not aggs:
-        return {"has_validation": False, "source_type": source_type, "metrics": None, "comparison": []}
-
-    pred_df = pd.DataFrame(
-        [
-            {
-                "ts": p.ts,
-                "ac": p.ac_w,
-                "lighting": p.lighting_w,
-                "lab_equipment": p.lab_w,
-                "water_pump": p.pump_w,
-                "residual": p.residual_w,
-            }
-            for p in preds
-        ]
-    ).set_index("ts")
-    gt_df = (
-        pd.DataFrame([{"ts": g.ts, "category": g.category, "w": g.actual_power_w} for g in gts])
-        .pivot_table(index="ts", columns="category", values="w", fill_value=0.0)
-    )
-    agg_df = pd.DataFrame([{"ts": a.ts, "agg": a.total_power_w} for a in aggs]).set_index("ts")
-
-    common_idx = pred_df.index.intersection(gt_df.index).intersection(agg_df.index)
-    if len(common_idx) == 0:
-        return {"has_validation": False, "source_type": source_type, "metrics": None, "comparison": []}
-
-    metrics = evaluate_nilm(gt_df.loc[common_idx], pred_df.loc[common_idx], agg_df.loc[common_idx, "agg"].to_numpy())
-    db.add(
-        EvaluationRun(
-            run_at=datetime.now(timezone.utc),
-            module="nilm",
-            model_name=model_name,
-            source_type=source_type,
-            split_info=f"{len(common_idx)} aligned samples",
-            metrics=metrics,
-        )
-    )
-    db.commit()
-
-    comparison = []
-    for cat in ["ac", "lighting", "lab_equipment", "water_pump"]:
-        comparison.append(
-            {
-                "category": cat,
-                "actual_avg_w": round(float(gt_df.loc[common_idx, cat].mean()), 1) if cat in gt_df.columns else 0.0,
-                "predicted_avg_w": round(float(pred_df.loc[common_idx, cat].mean()), 1),
-            }
-        )
-    return {"has_validation": True, "source_type": source_type, "metrics": metrics, "comparison": comparison}
+    return evaluate_building_nilm(db, b.id, model_name=model_name, source_type=source_type)
 
 
 @router.post("/buildings/{code}/alerts/scan")
