@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
@@ -28,7 +28,8 @@ import {
   YAxis,
 } from 'recharts'
 import { api, Building, SourceType, WasteAlert } from './services/api'
-import DigitalCampusTwin3D from './components/DigitalCampusTwin3D'
+
+const DigitalCampusTwin3D = lazy(() => import('./components/DigitalCampusTwin3D'))
 
 type Tab = 'overview' | 'appliances' | 'validation' | 'alerts' | 'forecast' | 'optimisation' | 'experiments' | 'twin'
 
@@ -565,7 +566,18 @@ export default function App() {
           </div>
         )}
 
-        {tab === 'twin' && <DigitalCampusTwin3D />}
+        {tab === 'twin' && (
+          <Suspense
+            fallback={
+              <div className="flex h-[560px] items-center justify-center rounded-xl border border-slate-800 bg-slate-900/60 text-sm text-slate-300">
+                <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" />
+                Loading 3D Digital Campus Twin...
+              </div>
+            }
+          >
+            <DigitalCampusTwin3D />
+          </Suspense>
+        )}
       </main>
     </div>
   )

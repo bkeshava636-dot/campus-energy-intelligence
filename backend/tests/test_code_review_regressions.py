@@ -1,10 +1,13 @@
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+import sqlite3
 
 from fastapi.testclient import TestClient
+import pandas as pd
 
+from app.db import engine
 from app.main import app
 from app.twin_bridge import estimate_categories_from_aggregate
-import pandas as pd
 
 
 def test_alert_scan_deduplicates_repeated_scans():
@@ -62,3 +65,48 @@ def test_twin_control_step_and_sync_works():
         assert res.status_code == 200
         data = res.json()
         assert len(data["buildings"]) == 4
+
+
+def test_pytest_does_not_touch_live_demo_db():
+    db_str = str(engine.url)
+    assert "test_campus_energy.db" in db_str
+    assert not db_str.endswith("/campus_energy.db")
+
+
+def test_sqlite_backup_and_recovery(tmp_path: Path):
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+    assert engine.url.database is not None
+    src_path = Path(engine.url.database)
+    backup_path = tmp_path / "backup.db"
+    with sqlite3.connect(src_path) as src_conn, sqlite3.connect(backup_path) as dst_conn:
+        src_conn.backup(dst_conn)
+    with sqlite3.connect(backup_path) as check_conn:
+        count = check_conn.execute("SELECT COUNT(*) FROM buildings").fetchone()[0]
+    assert count == 4
+
+
+def test_duplicate_aggregate_ingestion_is_idempotent():
+    with TestClient(app) as client:
+        ts = "2026-12-10T15:00:00+05:30"
+        assert client.post(
+            "/api/v1/ingest/aggregate",
+            json={"source_type": "simulated", "readings": [{"building_code": "computer_lab", "ts": ts, "total_power_w": 4000.0}]},
+        ).status_code == 200
+        res2 = client.post(
+            "/api/v1/ingest/aggregate",
+            json={"source_type": "simulated", "readings": [{"building_code": "computer_lab", "ts": ts, "total_power_w": 4500.0}]},
+        )
+        assert res2.status_code == 200
+        assert res2.json()["inserted"] == 0
+
+
+def test_simulator_reset_clears_active_scenarios():
+    with TestClient(app) as client:
+        client.post(
+            "/api/v1/twin/scenarios",
+            json={"scenario_type": "ac_after_hours", "building_id": "academic_block", "affected_appliance_id": "ab_ac_1"},
+        )
+        res = client.post("/api/v1/twin/control", json={"action": "reset"})
+        assert res.status_code == 200
+        assert len(res.json()["alerts"]) == 0
