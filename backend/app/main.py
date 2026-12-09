@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.db import Base, SessionLocal, engine
-from app.routers import analytics, ingest
+from app.routers import analytics, ingest, twin
 from app.seed import seed_defaults
 
 
@@ -37,6 +37,7 @@ app.add_middleware(
 
 app.include_router(ingest.router)
 app.include_router(analytics.router)
+app.include_router(twin.router)
 
 
 @app.get("/health")

@@ -78,4 +78,31 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+
+  getTwinHierarchy: () => requestJson<any>('/api/v1/twin/hierarchy'),
+  toggleTwinAppliance: (applianceId: string, enabled: boolean) =>
+    requestJson<any>(`/api/v1/twin/appliances/${applianceId}/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    }),
+  controlTwinSim: (action: string, steps = 1) =>
+    requestJson<any>('/api/v1/twin/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, steps }),
+    }),
+  injectTwinScenario: (payload: {
+    scenario_type: string
+    building_id: string
+    affected_appliance_id?: string
+    duration_minutes?: number
+  }) =>
+    requestJson<any>('/api/v1/twin/scenarios', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  clearTwinScenarios: () =>
+    requestJson<any>('/api/v1/twin/scenarios', { method: 'DELETE' }),
 }

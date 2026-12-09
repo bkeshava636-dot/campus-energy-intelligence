@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Box,
   CheckCircle2,
   Cpu,
   FlaskConical,
@@ -27,8 +28,9 @@ import {
   YAxis,
 } from 'recharts'
 import { api, Building, SourceType, WasteAlert } from './services/api'
+import DigitalCampusTwin3D from './components/DigitalCampusTwin3D'
 
-type Tab = 'overview' | 'appliances' | 'validation' | 'alerts' | 'forecast' | 'optimisation' | 'experiments'
+type Tab = 'overview' | 'appliances' | 'validation' | 'alerts' | 'forecast' | 'optimisation' | 'experiments' | 'twin'
 
 const TABS: { id: Tab; label: string; icon: any }[] = [
   { id: 'overview', label: 'Overview', icon: Activity },
@@ -38,6 +40,7 @@ const TABS: { id: Tab; label: string; icon: any }[] = [
   { id: 'forecast', label: 'Demand Forecasting', icon: TrendingUp },
   { id: 'optimisation', label: 'Solar Optimisation', icon: Sun },
   { id: 'experiments', label: 'Experiment Results', icon: FlaskConical },
+  { id: 'twin', label: '3D Digital Twin', icon: Box },
 ]
 
 export default function App() {
@@ -561,6 +564,8 @@ export default function App() {
             )}
           </div>
         )}
+
+        {tab === 'twin' && <DigitalCampusTwin3D />}
       </main>
     </div>
   )

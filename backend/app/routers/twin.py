@@ -1,0 +1,287 @@
+"""FastAPI router for the 3D Digital Campus Twin."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+import uuid
+import pandas as pd
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from app.twin_bridge import (
+    TARGET_CATEGORIES,
+    estimate_categories_from_aggregate,
+    twin_runtime,
+)
+from simulator.scenarios import ScenarioEvent
+
+
+router = APIRouter(prefix="/api/v1/twin", tags=["3D Digital Twin"])
+
+
+class ApplianceStateRequest(BaseModel):
+    enabled: bool
+
+
+class SimulatorControlRequest(BaseModel):
+    action: str
+    steps: int = 1
+
+
+class ScenarioInjectRequest(BaseModel):
+    scenario_type: str
+    building_id: str
+    affected_appliance_id: Optional[str] = None
+    duration_minutes: int = 120
+    intensity: float = 1.3
+    include_pump_telemetry: bool = False
+
+
+def _latest_snapshots():
+    agg = twin_runtime.sim.history.aggregate_meter
+    gt = twin_runtime.sim.history.appliance_ground_truth
+    bg = twin_runtime.sim.history.background_load
+    sol = twin_runtime.sim.history.solar_generation
+    latest_ts = pd.Timestamp(agg["timestamp"].max())
+
+    agg_by_b = {
+        str(r["building_id"]): {
+            "aggregate_power_kw": float(r["aggregate_power_kw"]),
+            "aggregate_energy_kwh": float(r["aggregate_energy_kwh"]),
+        }
+        for _, r in agg[agg["timestamp"] == latest_ts].iterrows()
+    }
+    gt_by_app = {
+        str(r["appliance_id"]): {
+            "building_id": str(r["building_id"]),
+            "category": str(r["appliance_category"]),
+            "actual_power_kw": float(r["actual_power_kw"]),
+            "actual_energy_kwh": float(r["actual_energy_kwh"]),
+            "on_off_state": bool(r["on_off_state"]),
+        }
+        for _, r in gt[gt["timestamp"] == latest_ts].iterrows()
+    }
+    bg_by_b = {str(r["building_id"]): float(r["background_power_kw"]) for _, r in bg[bg["timestamp"] == latest_ts].iterrows()}
+    sol_by_b = {str(r["building_id"]): float(r["solar_power_kw"]) for _, r in sol[sol["timestamp"] == latest_ts].iterrows()}
+    return latest_ts, agg_by_b, gt_by_app, bg_by_b, sol_by_b
+
+
+def _active_alerts(latest_ts: pd.Timestamp, gt_by_app: Dict[str, Dict[str, Any]], nilm_by_b: Dict[str, Dict[str, float]]) -> List[Dict[str, Any]]:
+    alerts: List[Dict[str, Any]] = []
+    for ev in twin_runtime.sim.events:
+        if ev.scenario_type == "normal_operation":
+            continue
+        if not (ev.start_timestamp <= latest_ts < ev.end_timestamp):
+            continue
+        b_id, f_id, r_id = twin_runtime.app_loc_map.get(ev.affected_appliance_id or "", (ev.building_id, "", ""))
+        if not r_id:
+            fl = twin_runtime.layouts[ev.building_id].floors[0]
+            f_id, r_id = fl.floor_id, fl.rooms[0].room_id
+        alerts.append(
+            {
+                "alert_id": f"alert_{ev.scenario_id}",
+                "severity": "critical" if ev.scenario_type == "ac_after_hours" else "warning",
+                "type": ev.scenario_type.replace("_", " ").title(),
+                "building_id": b_id,
+                "floor_id": f_id,
+                "room_id": r_id,
+                "appliance_id": ev.affected_appliance_id,
+                "estimated_power_kw": round(nilm_by_b.get(b_id, {}).get("ac_system", 1.4), 2),
+                "evidence": "Detected via simulator scenario & aggregate meter pattern (no occupancy sensor attached).",
+                "timestamp": latest_ts.isoformat(),
+            }
+        )
+    return alerts
+
+
+@router.get("/hierarchy")
+def get_twin_hierarchy() -> Dict[str, Any]:
+    latest_ts, agg_by_b, gt_by_app, bg_by_b, sol_by_b = _latest_snapshots()
+    nilm_by_b = {
+        bid: estimate_categories_from_aggregate(bid, metrics["aggregate_power_kw"], latest_ts)
+        for bid, metrics in agg_by_b.items()
+    }
+    alerts = _active_alerts(latest_ts, gt_by_app, nilm_by_b)
+    alert_by_app = {a["appliance_id"]: a for a in alerts if a.get("appliance_id")}
+    alert_by_room = {a["room_id"]: a for a in alerts if a.get("room_id")}
+
+    buildings_payload = []
+    for bid, b_layout in twin_runtime.layouts.items():
+        b_cfg = twin_runtime.config.buildings[bid]
+        app_cfg_map = {a.appliance_id: a for a in b_cfg.appliances}
+        floors_payload = []
+        appliances_on = 0
+        active_rooms = 0
+
+        for fl in b_layout.floors:
+            rooms_payload = []
+            floor_kw = 0.0
+            for rm in fl.rooms:
+                apps_payload = []
+                room_kw = 0.0
+                room_has_on = False
+                for aid in rm.appliance_ids:
+                    acfg = app_cfg_map[aid]
+                    gt = gt_by_app.get(aid, {})
+                    is_on = bool(gt.get("on_off_state", False))
+                    act_kw = float(gt.get("actual_power_kw", 0.0))
+                    if is_on:
+                        appliances_on += 1
+                        room_has_on = True
+                    room_kw += act_kw
+                    apps_payload.append(
+                        {
+                            "id": aid,
+                            "name": acfg.name,
+                            "category": acfg.category,
+                            "building_id": bid,
+                            "floor_id": fl.floor_id,
+                            "room_id": rm.room_id,
+                            "rated_power_kw": acfg.rated_power_kw,
+                            "enabled": acfg.enabled,
+                            "operating_state": "ON" if is_on else "OFF",
+                            "actual_power_kw": round(act_kw, 3),
+                            "actual_energy_kwh": round(float(gt.get("actual_energy_kwh", 0.0)), 5),
+                            "last_state_change": twin_runtime.last_state_change.get(aid, latest_ts.isoformat()),
+                            "alert": alert_by_app.get(aid),
+                        }
+                    )
+                if room_has_on:
+                    active_rooms += 1
+                floor_kw += room_kw
+                rooms_payload.append(
+                    {
+                        "id": rm.room_id,
+                        "floor_id": fl.floor_id,
+                        "building_id": bid,
+                        "name": rm.name,
+                        "room_type": rm.room_type,
+                        "x": rm.x,
+                        "z": rm.z,
+                        "width": rm.width,
+                        "depth": rm.depth,
+                        "total_power_kw": round(room_kw, 3),
+                        "alert": alert_by_room.get(rm.room_id),
+                        "appliances": apps_payload,
+                    }
+                )
+            floors_payload.append(
+                {
+                    "id": fl.floor_id,
+                    "building_id": bid,
+                    "floor_number": fl.floor_number,
+                    "name": fl.name,
+                    "elevation_m": fl.elevation_m,
+                    "height_m": fl.height_m,
+                    "total_power_kw": round(floor_kw, 3),
+                    "rooms": rooms_payload,
+                }
+            )
+
+        b_agg = agg_by_b.get(bid, {})
+        buildings_payload.append(
+            {
+                "id": bid,
+                "name": b_layout.name,
+                "style": b_layout.style,
+                "world_x": b_layout.world_x,
+                "world_z": b_layout.world_z,
+                "width": b_layout.width,
+                "depth": b_layout.depth,
+                "aggregate_power_kw": b_agg.get("aggregate_power_kw", 0.0),
+                "aggregate_energy_kwh": b_agg.get("aggregate_energy_kwh", 0.0),
+                "background_power_kw": bg_by_b.get(bid, 0.0),
+                "solar_power_kw": sol_by_b.get(bid, 0.0),
+                "appliances_on": appliances_on,
+                "active_rooms": active_rooms,
+                "operating_status": "Active" if appliances_on > 0 else "Standby",
+                "nilm_estimates_kw": nilm_by_b.get(bid, {}),
+                "floors": floors_payload,
+            }
+        )
+
+    return {
+        "campus_name": twin_runtime.config.campus_name,
+        "timestamp": latest_ts.isoformat(),
+        "simulator_status": twin_runtime.sim.status,
+        "total_campus_power_kw": round(sum(b["aggregate_power_kw"] for b in buildings_payload), 3),
+        "total_solar_power_kw": round(sum(b["solar_power_kw"] for b in buildings_payload), 3),
+        "alerts": alerts,
+        "buildings": buildings_payload,
+    }
+
+
+@router.post("/appliances/{appliance_id}/state")
+def toggle_appliance(appliance_id: str, req: ApplianceStateRequest) -> Dict[str, Any]:
+    if appliance_id not in twin_runtime.app_loc_map:
+        raise HTTPException(status_code=404, detail="Appliance not found")
+    bid, _, _ = twin_runtime.app_loc_map[appliance_id]
+    b_cfg = twin_runtime.config.buildings[bid]
+    target = next((a for a in b_cfg.appliances if a.appliance_id == appliance_id), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Appliance config missing")
+
+    target.enabled = bool(req.enabled)
+    twin_runtime.sim.events = [ev for ev in twin_runtime.sim.events if ev.scenario_id != f"manual_on_{appliance_id}"]
+    if req.enabled:
+        now = twin_runtime.sim.current_time
+        sc_type = "ac_after_hours" if target.category == "ac_system" else "unexpected_overnight"
+        twin_runtime.sim.add_scenario(
+            ScenarioEvent(
+                scenario_id=f"manual_on_{appliance_id}",
+                scenario_type=sc_type,
+                building_id=bid,
+                affected_appliance_id=appliance_id,
+                start_timestamp=now,
+                end_timestamp=now + pd.Timedelta(hours=6),
+            )
+        )
+    twin_runtime.last_state_change[appliance_id] = twin_runtime.sim.current_time.isoformat()
+    twin_runtime.sim.advance_time(1)
+    return get_twin_hierarchy()
+
+
+@router.post("/control")
+def control_sim(req: SimulatorControlRequest) -> Dict[str, Any]:
+    act = req.action.lower()
+    if act == "start":
+        twin_runtime.sim.start()
+    elif act == "pause":
+        twin_runtime.sim.pause()
+    elif act == "resume":
+        twin_runtime.sim.resume()
+    elif act == "reset":
+        twin_runtime.sim.reset()
+        twin_runtime.sim.advance_time(6)
+    elif act == "step":
+        twin_runtime.sim.advance_time(max(1, min(req.steps, 60)))
+    else:
+        raise HTTPException(status_code=400, detail="Unsupported action")
+    return get_twin_hierarchy()
+
+
+@router.post("/scenarios")
+def inject_twin_scenario(req: ScenarioInjectRequest) -> Dict[str, Any]:
+    if req.building_id not in twin_runtime.layouts:
+        raise HTTPException(status_code=404, detail="Unknown building_id")
+    now = twin_runtime.sim.current_time
+    ev = ScenarioEvent(
+        scenario_id=f"sc_{uuid.uuid4().hex[:6]}",
+        scenario_type=req.scenario_type,
+        building_id=req.building_id,
+        affected_appliance_id=req.affected_appliance_id,
+        start_timestamp=now,
+        end_timestamp=now + pd.Timedelta(minutes=req.duration_minutes),
+        intensity=req.intensity,
+        include_pump_telemetry=req.include_pump_telemetry,
+    )
+    twin_runtime.sim.add_scenario(ev)
+    twin_runtime.sim.advance_time(2)
+    return get_twin_hierarchy()
+
+
+@router.delete("/scenarios")
+def clear_twin_scenarios() -> Dict[str, Any]:
+    twin_runtime.sim.clear_scenarios()
+    twin_runtime.sim.advance_time(1)
+    return {"status": "cleared"}
