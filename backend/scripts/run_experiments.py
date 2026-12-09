@@ -41,7 +41,7 @@ def main() -> None:
 
     nilm_models_out = {}
     pred_dfs = {}
-    for model in (ThresholdNilmModel(), FhmmNilmModel(n_states=3), Seq2PointNilmModel(epochs=15)):
+    for model in (ThresholdNilmModel(), FhmmNilmModel(n_states=3, n_bg_states=4), Seq2PointNilmModel(epochs=35, batch_size=256)):
         model.fit(agg_train["total_power_w"].to_numpy(), gt_train)
         pred_test = model.predict(agg_test["total_power_w"].to_numpy())
         pred_dfs[model.name] = pred_test
@@ -64,7 +64,7 @@ def main() -> None:
     }
     (results_dir / "nilm_combed_academic_block.json").write_text(json.dumps(nilm_summary, indent=2), encoding="utf-8")
 
-    # Plot NILM category-wise MAE comparison
+    # 1. Model Comparison Plot (Category MAE + Overall MAE / Residual)
     cats = info["available_target_categories"]
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))
     x = np.arange(len(cats))
@@ -78,18 +78,57 @@ def main() -> None:
     axes[0].set_title("COMBED Academic Block: Category MAE (Held-Out Test)")
     axes[0].legend()
 
-    # Plot 200-sample AC prediction vs ground truth for Seq2Point
-    sl = slice(0, min(200, len(gt_test)))
-    axes[1].plot(gt_test["ac"].to_numpy()[sl] / 1000.0, label="Actual AC (kW)", color="black", linewidth=1.5)
-    axes[1].plot(pred_dfs["seq2point"]["ac"].to_numpy()[sl] / 1000.0, label="Seq2Point Pred (kW)", color="#10b981", alpha=0.85)
-    axes[1].plot(pred_dfs["fhmm"]["ac"].to_numpy()[sl] / 1000.0, label="FHMM Pred (kW)", color="#3b82f6", alpha=0.7)
-    axes[1].set_xlabel("30s Sample Index (Test Window)")
-    axes[1].set_ylabel("Power (kW)")
-    axes[1].set_title("AC Disaggregation (Aggregate-Only Inference)")
-    axes[1].legend()
+    m_names = ["threshold", "fhmm", "seq2point"]
+    overall_maes = [nilm_models_out[m]["overall_mae_w"] for m in m_names]
+    axes[1].bar(m_names, overall_maes, color=["#f59e0b", "#3b82f6", "#10b981"])
+    axes[1].set_ylabel("Overall MAE (Watts)")
+    axes[1].set_title("Model Comparison: Overall MAE (Lower is Better)")
     plt.tight_layout()
     plt.savefig(plots_dir / "nilm_combed_academic_block.png", dpi=150)
     plt.close(fig)
+
+    # 2-4. Per-Category Actual vs Predicted Plots (400-sample window = ~3.3 hours)
+    sl = slice(0, min(400, len(gt_test)))
+    for cat, title, fname in [
+        ("ac", "AC Consumption: Actual vs. Predicted", "nilm_ac_actual_vs_pred.png"),
+        ("lighting", "Lighting Consumption: Actual vs. Predicted", "nilm_lighting_actual_vs_pred.png"),
+        ("lab_equipment", "Lab Equipment Consumption: Actual vs. Predicted", "nilm_lab_actual_vs_pred.png"),
+    ]:
+        f_cat, ax_cat = plt.subplots(figsize=(10, 4))
+        ax_cat.plot(gt_test[cat].to_numpy()[sl] / 1000.0, label="Actual Ground Truth (kW)", color="black", linewidth=1.6)
+        ax_cat.plot(pred_dfs["fhmm"][cat].to_numpy()[sl] / 1000.0, label="FHMM Pred (kW)", color="#3b82f6", alpha=0.85)
+        ax_cat.plot(pred_dfs["seq2point"][cat].to_numpy()[sl] / 1000.0, label="Seq2Point Pred (kW)", color="#10b981", alpha=0.85)
+        ax_cat.set_xlabel("30s Sample Index (Test Window)")
+        ax_cat.set_ylabel("Power (kW)")
+        ax_cat.set_title(title)
+        ax_cat.legend()
+        plt.tight_layout()
+        plt.savefig(plots_dir / fname, dpi=150)
+        plt.close(f_cat)
+
+    # 5. Aggregate vs Estimated Category Loads & Residual Energy Over Time
+    best_pred = pred_dfs["seq2point"] if nilm_models_out["seq2point"]["overall_mae_w"] <= nilm_models_out["fhmm"]["overall_mae_w"] else pred_dfs["fhmm"]
+    best_name = "Seq2Point" if best_pred is pred_dfs["seq2point"] else "FHMM"
+    f_agg, (ax_top, ax_bot) = plt.subplots(2, 1, figsize=(11, 6.5), sharex=True)
+    agg_slice = agg_test["total_power_w"].to_numpy()[sl] / 1000.0
+    ac_s = best_pred["ac"].to_numpy()[sl] / 1000.0
+    li_s = best_pred["lighting"].to_numpy()[sl] / 1000.0
+    la_s = best_pred["lab_equipment"].to_numpy()[sl] / 1000.0
+    res_s = best_pred["residual"].to_numpy()[sl] / 1000.0
+    ax_top.plot(agg_slice, label="Aggregate Mains (kW)", color="black", linewidth=1.5)
+    ax_top.stackplot(np.arange(len(agg_slice)), ac_s, li_s, la_s, labels=["Est. AC", "Est. Lighting", "Est. Lab"], alpha=0.65)
+    ax_top.set_ylabel("Power (kW)")
+    ax_top.set_title(f"Aggregate Mains vs. Estimated Category Loads ({best_name})")
+    ax_top.legend(loc="upper right")
+
+    ax_bot.fill_between(np.arange(len(res_s)), res_s, color="#64748b", alpha=0.5, label="Unknown / Residual Load (kW)")
+    ax_bot.set_xlabel("30s Sample Index (Test Window)")
+    ax_bot.set_ylabel("Residual (kW)")
+    ax_bot.set_title("Unknown / Residual Energy Over Time")
+    ax_bot.legend(loc="upper right")
+    plt.tight_layout()
+    plt.savefig(plots_dir / "nilm_aggregate_vs_categories_and_residual.png", dpi=150)
+    plt.close(f_agg)
 
     # ---------------------------------------------------------
     # PART 2: FORECASTING EXPERIMENT (COMBED Hourly Demand)

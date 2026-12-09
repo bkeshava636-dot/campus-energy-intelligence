@@ -38,68 +38,107 @@
     "threshold": {
       "per_category": {
         "ac": {
-          "mae_w": 7233.91,
-          "normalised_energy_error": 0.7184,
-          "event_f1": 0.781
+          "mae_w": 1922.79,
+          "normalised_energy_error": 0.1632,
+          "event_precision": 1.0,
+          "event_recall": 0.706,
+          "event_f1": 0.8277,
+          "active_threshold_w": 200.0
         },
         "lighting": {
-          "mae_w": 1083.21,
-          "normalised_energy_error": 0.2214,
-          "event_f1": 0.8515
+          "mae_w": 1006.06,
+          "normalised_energy_error": 0.3826,
+          "event_precision": 0.9139,
+          "event_recall": 0.701,
+          "event_f1": 0.7934,
+          "active_threshold_w": 1628.7
         },
         "lab_equipment": {
-          "mae_w": 685.29,
-          "normalised_energy_error": 0.2862,
-          "event_f1": 0.8146
+          "mae_w": 1016.5,
+          "normalised_energy_error": 0.5238,
+          "event_precision": 0.7378,
+          "event_recall": 0.5961,
+          "event_f1": 0.6594,
+          "active_threshold_w": 1723.1
         }
       },
-      "overall_mae_w": 3000.8,
-      "fraction_energy_explained": 0.7264,
-      "residual_fraction": 0.2817
+      "overall_mae_w": 1315.12,
+      "fraction_energy_explained": 0.3699,
+      "residual_fraction": 0.6301,
+      "false_positive_absent_w": 0.0,
+      "false_positive_by_category": {
+        "water_pump": 0.0
+      }
     },
     "fhmm": {
       "per_category": {
         "ac": {
-          "mae_w": 6511.57,
-          "normalised_energy_error": 0.7097,
-          "event_f1": 0.7296
+          "mae_w": 2215.84,
+          "normalised_energy_error": 0.1581,
+          "event_precision": 0.5743,
+          "event_recall": 1.0,
+          "event_f1": 0.7296,
+          "active_threshold_w": 200.0
         },
         "lighting": {
-          "mae_w": 885.2,
-          "normalised_energy_error": 0.1647,
-          "event_f1": 1.0
+          "mae_w": 804.95,
+          "normalised_energy_error": 0.155,
+          "event_precision": 0.8653,
+          "event_recall": 0.5242,
+          "event_f1": 0.6529,
+          "active_threshold_w": 1628.7
         },
         "lab_equipment": {
-          "mae_w": 489.34,
-          "normalised_energy_error": 0.2517,
-          "event_f1": 1.0
+          "mae_w": 319.88,
+          "normalised_energy_error": 0.0906,
+          "event_precision": 0.6602,
+          "event_recall": 0.6184,
+          "event_f1": 0.6386,
+          "active_threshold_w": 1723.1
         }
       },
-      "overall_mae_w": 2628.7,
-      "fraction_energy_explained": 0.7967,
-      "residual_fraction": 0.2096
+      "overall_mae_w": 1113.55,
+      "fraction_energy_explained": 0.4355,
+      "residual_fraction": 0.5645,
+      "false_positive_absent_w": 0.0,
+      "false_positive_by_category": {
+        "water_pump": 0.0
+      }
     },
     "seq2point": {
       "per_category": {
         "ac": {
-          "mae_w": 6852.4,
-          "normalised_energy_error": 0.3358,
-          "event_f1": 0.7296
+          "mae_w": 1427.31,
+          "normalised_energy_error": 0.1402,
+          "event_precision": 0.9878,
+          "event_recall": 0.8184,
+          "event_f1": 0.8951,
+          "active_threshold_w": 200.0
         },
         "lighting": {
-          "mae_w": 520.02,
-          "normalised_energy_error": 0.0477,
-          "event_f1": 1.0
+          "mae_w": 484.07,
+          "normalised_energy_error": 0.1243,
+          "event_precision": 0.9034,
+          "event_recall": 0.7966,
+          "event_f1": 0.8466,
+          "active_threshold_w": 1628.7
         },
         "lab_equipment": {
-          "mae_w": 1792.97,
-          "normalised_energy_error": 1.0,
-          "event_f1": 0.0
+          "mae_w": 138.36,
+          "normalised_energy_error": 0.0137,
+          "event_precision": 0.6724,
+          "event_recall": 0.8822,
+          "event_f1": 0.7632,
+          "active_threshold_w": 1723.1
         }
       },
-      "overall_mae_w": 3055.13,
-      "fraction_energy_explained": 0.3722,
-      "residual_fraction": 0.6293
+      "overall_mae_w": 683.24,
+      "fraction_energy_explained": 0.4387,
+      "residual_fraction": 0.5613,
+      "false_positive_absent_w": 0.0,
+      "false_positive_by_category": {
+        "water_pump": 0.0
+      }
     }
   }
 }

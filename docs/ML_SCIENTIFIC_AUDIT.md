@@ -33,18 +33,18 @@
 - **Chronological split:** Verified (`70%` train = `58,133` samples; `30%` test = `24,915` samples; comparable evaluation period across all 3 models).
 - **Minor preprocessing boundary note:** `load_iiitd_combed_building` runs `resample("30s").mean().ffill(limit=2)` before `chronological_split`, which can forward-fill up to 60 seconds across the train/test boundary (negligible impact on 24,915 samples, but should be split-first in strict protocols).
 
-### 3.2 Metric Correctness & Root-Cause Findings
+### 3.2 Metric Correctness & Root-Cause Findings (Phase 1 vs. Phase 2 Resolution)
 1. **MAE & NEE:** Formulas in `ml/evaluation/metrics.py` are mathematically correct.
 2. **Residual Energy:** `compute_residual` (`max(0, aggregate_w - sum(predicted_categories))`) is consistent.
-3. **Why FHMM has `79.67%` Energy Explained yet `MAE = 2628.70 W` (and AC MAE `6511.57 W`):**
-   - `FhmmNilmModel` has no explicit background/unknown state, so it tries to match the full `26.96 kW` building mains using only the 3 mapped categories (which represent `47.06%` of mains) plus a leftover `water_pump: [0.0, 1000.0]` state.
-   - As a result, FHMM over-predicts `ac` (`14,422.7 W` predicted vs `8,435.8 W` actual test mean) and predicts `733.5 W` for `water_pump` (actual `0.0 W`), inflating apparent Energy Explained while incurring large AC MAE.
-4. **Why `Event F1 = 1.0000` on Lighting & Lab Equipment is NOT meaningful:**
-   - In COMBED, `lighting` never drops below `521.1 W` (`100.00% >= 200 W`) and `lab_equipment` never drops below `1,210.5 W` (`100.00% >= 200 W`).
-   - Because `on_threshold_w = 200.0` is below standby power and FHMM's lowest learned states are `1,105.4 W` and `1,640.8 W`, both `true_on` and `pred_on` are 100% True, producing a trivial `F1 = 1.0`.
-5. **Why Seq2Point performs poorly (`overall_mae_w = 3055.13 W`, `lab_equipment F1 = 0.0`):**
-   - `Seq2PointNilmModel.fit()` runs full-batch Adam for `epochs=15` (only **15 gradient updates** on 58,133 windows).
-   - `_Seq2PointNet` uses `AdaptiveAvgPool1d(1)`, which destroys temporal/midpoint localization within the 19-sample window.
+3. **FHMM Background Absorption (Resolved in Phase 2):**
+   - *Phase 1 finding:* Without an explicit background state, FHMM absorbed unmetered load into `ac` (`6,511.57 W` MAE) and predicted `733.5 W` on absent `water_pump`.
+   - *Phase 2 resolution:* Adding learned `background_states` and zeroing absent categories reduced FHMM overall MAE from `2,628.70 W` to `1,113.55 W`, raised residual preservation to `56.45%`, and eliminated `water_pump` false positives (`0.0 W`).
+4. **Trivial Event F1 = 1.0 (Resolved in Phase 2):**
+   - *Phase 1 finding:* Always-ON circuits (`lighting min 521.1 W`, `lab min 1,210.5 W`) scored `F1 = 1.0` under a static `200 W` threshold.
+   - *Phase 2 resolution:* Replaced with standby-relative active thresholds (`1,628.7 W` for lighting, `1,723.1 W` for lab) and explicit Precision/Recall/F1 reporting.
+5. **Seq2Point Convergence (Resolved in Phase 2):**
+   - *Phase 1 finding:* Full-batch 15-epoch training + `AdaptiveAvgPool1d(1)` yielded `3,055.13 W` overall MAE and `lab_equipment F1 = 0.0`.
+   - *Phase 2 resolution:* Mini-batch `DataLoader(256)`, `Flatten()` temporal preservation, and chronological validation early stopping reduced overall MAE to `683.24 W` (`lab_equipment MAE = 138.36 W`, `F1 = 0.7632`).
 6. **Signatures vs. Operating Patterns:**
    - `Threshold` and `FHMM` match instantaneous power magnitudes rather than temporal appliance signatures; with 52.94% unmodeled building load, magnitude matching conflates background load with AC.
 
