@@ -257,6 +257,7 @@ def control_sim(req: SimulatorControlRequest) -> Dict[str, Any]:
         twin_runtime.sim.advance_time(max(1, min(req.steps, 60)))
     else:
         raise HTTPException(status_code=400, detail="Unsupported action")
+    sync_twin_to_db()
     return get_twin_hierarchy()
 
 
@@ -277,6 +278,7 @@ def inject_twin_scenario(req: ScenarioInjectRequest) -> Dict[str, Any]:
     )
     twin_runtime.sim.add_scenario(ev)
     twin_runtime.sim.advance_time(2)
+    sync_twin_to_db()
     return get_twin_hierarchy()
 
 
@@ -285,3 +287,72 @@ def clear_twin_scenarios() -> Dict[str, Any]:
     twin_runtime.sim.clear_scenarios()
     twin_runtime.sim.advance_time(1)
     return {"status": "cleared"}
+
+
+@router.post("/sync")
+def sync_twin_to_db() -> Dict[str, Any]:
+    """Syncs latest simulator aggregate, isolated ground-truth, and context rows into the main DB."""
+    from datetime import timezone
+    from app.db import SessionLocal
+    from app.models import AggregateMeterReading, Building, GroundTruthSubmeterReading, TelemetryContext
+
+    cat_map = {
+        "ac_system": "ac",
+        "lighting": "lighting",
+        "computers": "lab_equipment",
+        "lab_equipment": "lab_equipment",
+        "water_pump": "water_pump",
+    }
+
+    db = SessionLocal()
+    try:
+        b_map = {b.code: b.id for b in db.query(Building).all()}
+        agg_df = twin_runtime.sim.history.aggregate_meter.tail(40)
+        gt_df = twin_runtime.sim.history.appliance_ground_truth.tail(200)
+        pump_df = twin_runtime.sim.history.pump_telemetry.tail(40) if hasattr(twin_runtime.sim.history, "pump_telemetry") else pd.DataFrame()
+
+        agg_count = 0
+        for _, r in agg_df.iterrows():
+            bid = b_map.get(str(r["building_id"]))
+            if bid is None:
+                continue
+            ts = pd.Timestamp(r["timestamp"]).to_pydatetime().replace(tzinfo=timezone.utc)
+            ex = db.query(AggregateMeterReading).filter_by(building_id=bid, ts=ts, source_type="simulated").first()
+            if ex:
+                ex.total_power_w = float(r["aggregate_power_kw"]) * 1000.0
+                ex.energy_kwh = float(r["aggregate_energy_kwh"])
+            else:
+                db.add(AggregateMeterReading(building_id=bid, ts=ts, total_power_w=float(r["aggregate_power_kw"]) * 1000.0, energy_kwh=float(r["aggregate_energy_kwh"]), source_type="simulated"))
+                agg_count += 1
+
+        gt_grouped = gt_df.copy()
+        gt_grouped["mapped_cat"] = gt_grouped["appliance_category"].map(cat_map)
+        gt_grouped = gt_grouped.dropna(subset=["mapped_cat"]).groupby(["building_id", "timestamp", "mapped_cat"], as_index=False)["actual_power_kw"].sum()
+        gt_count = 0
+        for _, r in gt_grouped.iterrows():
+            bid = b_map.get(str(r["building_id"]))
+            if bid is None:
+                continue
+            ts = pd.Timestamp(r["timestamp"]).to_pydatetime().replace(tzinfo=timezone.utc)
+            cat = str(r["mapped_cat"])
+            ex = db.query(GroundTruthSubmeterReading).filter_by(building_id=bid, ts=ts, category=cat, source_type="simulated").first()
+            if ex:
+                ex.actual_power_w = float(r["actual_power_kw"]) * 1000.0
+            else:
+                db.add(GroundTruthSubmeterReading(building_id=bid, ts=ts, category=cat, actual_power_w=float(r["actual_power_kw"]) * 1000.0, source_type="simulated"))
+                gt_count += 1
+
+        if not pump_df.empty:
+            for _, r in pump_df.iterrows():
+                bid = b_map.get(str(r["building_id"]))
+                if bid is None:
+                    continue
+                ts = pd.Timestamp(r["timestamp"]).to_pydatetime().replace(tzinfo=timezone.utc)
+                ex = db.query(TelemetryContext).filter_by(building_id=bid, ts=ts, source_type="simulated").first()
+                if not ex:
+                    db.add(TelemetryContext(building_id=bid, ts=ts, water_flow_lpm=float(r["water_flow_lpm"]), water_level_pct=float(r["water_level_pct"]), source_type="simulated"))
+
+        db.commit()
+        return {"status": "synced", "aggregate_inserted": agg_count, "ground_truth_inserted": gt_count}
+    finally:
+        db.close()

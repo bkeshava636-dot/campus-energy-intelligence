@@ -1,0 +1,116 @@
+{
+  "health": {
+    "status": "ok"
+  },
+  "scenario_a_normal": {
+    "total_campus_power_kw": 33.341,
+    "buildings_count": 4,
+    "sync": {
+      "status": "synced",
+      "aggregate_inserted": 40,
+      "ground_truth_inserted": 55
+    },
+    "nilm_run": {
+      "status": "ok",
+      "building_code": "academic_block",
+      "model_name": "fhmm",
+      "model_version": "phase2-v2.0",
+      "source_type": "simulated",
+      "window_size": 1,
+      "incomplete_window_padded": false,
+      "count": 65
+    },
+    "overview_latest_kw": 6.0,
+    "validation_has_data": true,
+    "validation_mae_w": 516.91,
+    "validation_residual_fraction": 0.2093
+  },
+  "scenario_b_after_hours_ac": {
+    "twin_alerts_count": 1,
+    "twin_building_agg_kw": 13.9373,
+    "twin_nilm_estimates_kw": {
+      "ac_system": 3.0,
+      "lighting": 0.8,
+      "computers": 0.0,
+      "lab_equipment": 2.0,
+      "water_pump": 1.0,
+      "general_load": 0.0,
+      "unknown_residual": 7.137
+    },
+    "backend_alerts_scanned": {
+      "alerts_created": 3
+    },
+    "latest_backend_alert": {
+      "id": 2,
+      "building_id": 1,
+      "detected_at": "2026-12-09T11:00:00",
+      "time_range_start": "2026-12-07T11:00:00",
+      "time_range_end": "2026-12-09T11:00:00",
+      "alert_type": "abnormal_pump_runtime",
+      "severity": "high",
+      "confidence": "medium",
+      "category": "water_pump",
+      "issue_title": "Abnormal pump-operation alert (extended duration)",
+      "estimated_power_kw": 1.0,
+      "estimated_extra_kwh": 48.0,
+      "evidence": {
+        "observed_duration_mins": 2880.0,
+        "baseline_max_mins": 120.0,
+        "water_flow_lpm": null,
+        "water_level_pct": null
+      },
+      "has_occupancy_telemetry": false,
+      "has_water_telemetry": false,
+      "suggested_action": "Inspect pump runtime, water flow, and tank level sensors",
+      "status": "confirmed",
+      "reviewed_by": "qa_tester",
+      "reviewed_at": "2026-12-09T19:00:11.372187"
+    }
+  },
+  "scenario_c_extended_pump": {
+    "twin_alerts_for_hostel": [
+      {
+        "alert_id": "alert_sc_483c2a",
+        "severity": "warning",
+        "type": "Pump Abnormal",
+        "building_id": "hostel",
+        "floor_id": "hostel_f0",
+        "room_id": "hostel_common",
+        "appliance_id": "hs_pump_1",
+        "estimated_power_kw": 0.0,
+        "evidence": "Detected via simulator scenario & aggregate meter pattern (no occupancy sensor attached).",
+        "timestamp": "2026-01-05T11:05:20"
+      }
+    ],
+    "hostel_agg_kw": 0.3706,
+    "hostel_nilm_kw": {
+      "ac_system": 0.0,
+      "lighting": 0.0,
+      "computers": 0.0,
+      "lab_equipment": 0.0,
+      "water_pump": 0.0,
+      "general_load": 0.0,
+      "unknown_residual": 0.371
+    },
+    "backend_alerts_scanned": {
+      "alerts_created": 1
+    }
+  },
+  "scenario_d_solar_optimisation": {
+    "recommendation": {
+      "chosen_hours": [
+        12,
+        13
+      ],
+      "recommended_start": "12:00",
+      "recommended_end": "14:00",
+      "expected_solar_kw": 7.87,
+      "baseline_cost_inr": 615.66,
+      "optimised_cost_inr": 591.66,
+      "expected_savings_inr": 24.0,
+      "rationale": "Shifted 2h operation to hours [12, 13] with avg 7.87 kW solar availability."
+    },
+    "base_load_source": "historical_mean",
+    "advisory_only": true
+  }
+}

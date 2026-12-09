@@ -304,36 +304,30 @@ def estimate_categories_from_aggregate(
     aggregate_power_kw: float,
     timestamp: pd.Timestamp,
 ) -> Dict[str, float]:
-    """NILM inference using ONLY aggregate meter readings (never reads ground truth)."""
-    hour = timestamp.hour + timestamp.minute / 60.0
-    is_day = 8.0 <= hour <= 18.0
-    if building_id == "academic_block":
-        priors = (
-            {"ac_system": 0.48, "lighting": 0.18, "computers": 0.14, "general_load": 0.10, "water_pump": 0.0, "lab_equipment": 0.0, "unknown_residual": 0.10}
-            if is_day
-            else {"ac_system": 0.15, "lighting": 0.20, "computers": 0.05, "general_load": 0.08, "water_pump": 0.0, "lab_equipment": 0.0, "unknown_residual": 0.52}
-        )
-    elif building_id == "computer_lab":
-        priors = (
-            {"ac_system": 0.28, "lighting": 0.07, "computers": 0.36, "lab_equipment": 0.18, "general_load": 0.04, "water_pump": 0.0, "unknown_residual": 0.07}
-            if is_day
-            else {"ac_system": 0.38, "lighting": 0.04, "computers": 0.05, "lab_equipment": 0.36, "general_load": 0.02, "water_pump": 0.0, "unknown_residual": 0.15}
-        )
-    elif building_id == "library":
-        priors = (
-            {"ac_system": 0.40, "lighting": 0.28, "computers": 0.18, "general_load": 0.06, "water_pump": 0.0, "lab_equipment": 0.0, "unknown_residual": 0.08}
-            if 8.0 <= hour <= 22.0
-            else {"ac_system": 0.10, "lighting": 0.25, "computers": 0.05, "general_load": 0.05, "water_pump": 0.0, "lab_equipment": 0.0, "unknown_residual": 0.55}
-        )
+    """NILM inference using ONLY aggregate meter readings via FhmmNilmModel (never reads ground truth)."""
+    from ml.nilm.inference_service import infer_from_aggregate_records
+
+    agg_df = twin_runtime.sim.history.aggregate_meter
+    b_rows = agg_df[agg_df["building_id"] == building_id].tail(24)
+    if b_rows.empty:
+        records = [{"ts": timestamp.isoformat(), "total_power_w": aggregate_power_kw * 1000.0}]
     else:
-        priors = {"ac_system": 0.0, "lighting": 0.22, "water_pump": 0.12, "general_load": 0.48, "computers": 0.0, "lab_equipment": 0.0, "unknown_residual": 0.18}
+        records = [
+            {"ts": pd.Timestamp(r["timestamp"]).isoformat(), "total_power_w": float(r["aggregate_power_kw"]) * 1000.0}
+            for _, r in b_rows.iterrows()
+        ]
 
-    if building_id in ("academic_block", "library") and (timestamp.hour >= 19 or timestamp.hour < 7) and aggregate_power_kw > 1.5:
-        priors["ac_system"] = max(priors["ac_system"], 0.55)
-        priors["unknown_residual"] = 0.20
-
-    total_p = sum(priors.values()) or 1.0
-    return {cat: round(max(aggregate_power_kw * (priors.get(cat, 0.0) / total_p), 0.0), 3) for cat in TARGET_CATEGORIES}
+    pred_df, _ = infer_from_aggregate_records(records, model_name="fhmm", source_type="simulated")
+    last = pred_df.iloc[-1]
+    return {
+        "ac_system": round(float(last["ac"]) / 1000.0, 3),
+        "lighting": round(float(last["lighting"]) / 1000.0, 3),
+        "computers": 0.0,
+        "lab_equipment": round(float(last["lab_equipment"]) / 1000.0, 3),
+        "water_pump": round(float(last["water_pump"]) / 1000.0, 3),
+        "general_load": 0.0,
+        "unknown_residual": round(float(last["residual"]) / 1000.0, 3),
+    }
 
 
 class TwinRuntime:
