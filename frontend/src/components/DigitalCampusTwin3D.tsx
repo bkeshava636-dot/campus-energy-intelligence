@@ -26,7 +26,6 @@ export default function DigitalCampusTwin3D() {
   const [selectedFloorId, setSelectedFloorId] = useState<string>('all')
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null)
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null)
-  const [searchQuery, setSearchQuery] = useState<string>('')
   const [editPowerKw, setEditPowerKw] = useState<string>('')
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null)
   const [webglOk, setWebglOk] = useState<boolean>(true)
@@ -483,15 +482,61 @@ export default function DigitalCampusTwin3D() {
     })
   }, [hierarchy, visualMode, selectedBuildingId, selectedFloorId, selectedRoomId, isNight])
 
-  // Camera focus updates
+  // Camera focus updates: Building -> Room -> Appliance
   useEffect(() => {
     if (!hierarchy || !selectedBuildingId) return
     const b = hierarchy.buildings.find((x: any) => x.id === selectedBuildingId)
     if (!b) return
+
+    if (selectedAppId && selectedRoomId) {
+      for (const fl of b.floors || []) {
+        const rm = (fl.rooms || []).find((r: any) => r.id === selectedRoomId)
+        if (rm) {
+          const idx = (rm.appliances || []).findIndex((a: any) => a.id === selectedAppId)
+          if (idx >= 0) {
+            const app = rm.appliances[idx]
+            const ox = -rm.width * 0.28 + (idx % 3) * (rm.width * 0.26)
+            const oz = idx < 3 ? -rm.depth * 0.2 : rm.depth * 0.2
+            const py =
+              app.category === 'ac_system' ||
+              app.category === 'lighting' ||
+              String(app.name).toLowerCase().includes('fan') ||
+              String(app.name).toLowerCase().includes('projector')
+                ? 2.25
+                : 0.65
+            const wx = b.world_x + rm.x + ox
+            const wy = fl.elevation_m + 0.16 + py
+            const wz = b.world_z + rm.z + oz
+            setSelectedFloorId(fl.id)
+            sceneRefs.current.camPos.set(wx + 3.2, wy + 2.8, wz + 4.4)
+            sceneRefs.current.camLook.set(wx, wy, wz)
+            sceneRefs.current.animating = true
+            return
+          }
+        }
+      }
+    }
+
+    if (selectedRoomId) {
+      for (const fl of b.floors || []) {
+        const rm = (fl.rooms || []).find((r: any) => r.id === selectedRoomId)
+        if (rm) {
+          const wx = b.world_x + rm.x
+          const wy = fl.elevation_m + 1.0
+          const wz = b.world_z + rm.z
+          setSelectedFloorId(fl.id)
+          sceneRefs.current.camPos.set(wx + 2.5, fl.elevation_m + 8.5, wz + 9.5)
+          sceneRefs.current.camLook.set(wx, wy, wz)
+          sceneRefs.current.animating = true
+          return
+        }
+      }
+    }
+
     sceneRefs.current.camPos.set(b.world_x, 22, b.world_z + 25)
     sceneRefs.current.camLook.set(b.world_x, 2.5, b.world_z)
     sceneRefs.current.animating = true
-  }, [selectedBuildingId])
+  }, [selectedBuildingId, selectedRoomId, selectedAppId])
 
   const setCameraPreset = (preset: 'overview' | 'top' | 'cinematic') => {
     if (preset === 'overview') {
@@ -572,20 +617,29 @@ export default function DigitalCampusTwin3D() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && hierarchy) {
-                const q = searchQuery.toLowerCase()
-                const b = hierarchy.buildings.find((x: any) => x.name.toLowerCase().includes(q) || x.id.includes(q))
-                if (b) setSelectedBuildingId(b.id)
+          <select
+            value={selectedBuildingId ?? ''}
+            onChange={(e) => {
+              const val = e.target.value
+              if (!val) {
+                setCameraPreset('overview')
+              } else {
+                setSelectedBuildingId(val)
+                setSelectedFloorId('all')
+                setSelectedRoomId(null)
+                setSelectedAppId(null)
               }
             }}
-            placeholder="Search building..."
-            className="rounded border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs"
-          />
+            aria-label="Select campus building"
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
+          >
+            <option value="">All Campus Buildings</option>
+            {(hierarchy?.buildings || []).map((b: any) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
           {(['normal', 'heatmap', 'status', 'waste', 'flow'] as VisualMode[]).map((m) => (
             <button
               key={m}
@@ -674,6 +728,28 @@ export default function DigitalCampusTwin3D() {
                 <span className="text-amber-300">● Solar-Dominant (&ge;50%)</span>
                 <span className="text-sky-300">● Grid Import</span>
               </div>
+            </div>
+          )}
+
+          {visualMode === 'waste' && (hierarchy?.alerts?.length ?? 0) > 0 && (
+            <div className="absolute bottom-3 left-3 max-w-sm space-y-1 rounded-lg border border-rose-500/40 bg-slate-950/90 px-3 py-2 text-[11px] backdrop-blur">
+              <div className="font-semibold text-rose-300">
+                Active Waste Alerts ({hierarchy.alerts.length})
+              </div>
+              {hierarchy.alerts.slice(0, 3).map((al: any) => (
+                <button
+                  key={al.alert_id}
+                  onClick={() => {
+                    setSelectedBuildingId(al.building_id)
+                    if (al.floor_id) setSelectedFloorId(al.floor_id)
+                    if (al.room_id) setSelectedRoomId(al.room_id)
+                    if (al.appliance_id) setSelectedAppId(al.appliance_id)
+                  }}
+                  className="block w-full truncate text-left text-slate-200 hover:text-rose-300"
+                >
+                  • {al.type} — {al.building_id} ({al.estimated_power_kw} kW)
+                </button>
+              ))}
             </div>
           )}
         </div>

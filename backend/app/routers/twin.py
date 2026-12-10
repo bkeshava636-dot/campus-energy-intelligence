@@ -293,11 +293,22 @@ def inject_twin_scenario(req: ScenarioInjectRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail="Unknown building_id")
     with twin_runtime.lock:
         now = twin_runtime.sim.current_time
+        app_id = req.affected_appliance_id
+        if app_id is None:
+            b_cfg = twin_runtime.config.buildings.get(req.building_id)
+            if b_cfg is not None:
+                if "ac" in req.scenario_type:
+                    match = next((a for a in b_cfg.appliances if a.category == "ac_system"), None)
+                elif "pump" in req.scenario_type:
+                    match = next((a for a in b_cfg.appliances if a.category == "water_pump"), None)
+                else:
+                    match = b_cfg.appliances[0] if b_cfg.appliances else None
+                app_id = match.appliance_id if match else None
         ev = ScenarioEvent(
             scenario_id=f"sc_{uuid.uuid4().hex[:6]}",
             scenario_type=req.scenario_type,
             building_id=req.building_id,
-            affected_appliance_id=req.affected_appliance_id,
+            affected_appliance_id=app_id,
             start_timestamp=now,
             end_timestamp=now + pd.Timedelta(minutes=req.duration_minutes),
             intensity=req.intensity,
@@ -306,6 +317,46 @@ def inject_twin_scenario(req: ScenarioInjectRequest) -> Dict[str, Any]:
         twin_runtime.sim.add_scenario(ev)
         twin_runtime.sim.advance_time(2)
     sync_twin_to_db()
+    # Also persist a matching WasteAlert in main DB so the Waste Detection tab updates immediately
+    from datetime import timezone
+    from app.db import SessionLocal
+    from app.models import Building, WasteAlert
+
+    db = SessionLocal()
+    try:
+        b = db.query(Building).filter_by(code=req.building_id).first()
+        if b is not None:
+            ts = twin_runtime.sim.current_time.to_pydatetime().replace(tzinfo=timezone.utc)
+            a_type = req.scenario_type
+            exists = db.query(WasteAlert).filter_by(building_id=b.id, alert_type=a_type, detected_at=ts).first()
+            if not exists:
+                is_pump = "pump" in a_type
+                db.add(
+                    WasteAlert(
+                        building_id=b.id,
+                        detected_at=ts,
+                        time_range_start=ts,
+                        time_range_end=ev.end_timestamp.to_pydatetime().replace(tzinfo=timezone.utc),
+                        alert_type=a_type,
+                        severity="high" if "ac" in a_type else "medium",
+                        confidence="high" if req.include_pump_telemetry else "medium",
+                        category="water_pump" if is_pump else "ac",
+                        issue_title=(
+                            "Abnormal pump operation (simulated scenario)"
+                            if is_pump
+                            else "Possible AC operation after college hours (simulated)"
+                        ),
+                        estimated_power_kw=round(1.5 * req.intensity, 2),
+                        estimated_extra_kwh=round(1.5 * req.intensity * (req.duration_minutes / 60.0), 2),
+                        evidence={"scenario_id": ev.scenario_id, "building_id": req.building_id, "appliance_id": app_id},
+                        has_occupancy_telemetry=False,
+                        has_water_telemetry=bool(req.include_pump_telemetry),
+                        suggested_action="Inspect appliance operating schedule in building",
+                    )
+                )
+                db.commit()
+    finally:
+        db.close()
     return get_twin_hierarchy()
 
 

@@ -135,30 +135,31 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-900/70 px-6 py-4">
+    <div className="min-h-screen bg-slate-950 text-slate-100 selection:bg-emerald-500/30">
+      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/85 px-6 py-3.5 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-emerald-500/15 p-2 text-emerald-400">
-              <Zap className="h-6 w-6" />
+            <div className="rounded-xl bg-gradient-to-br from-emerald-500/25 to-sky-500/20 p-2.5 text-emerald-400 ring-1 ring-emerald-500/30">
+              <Zap className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-lg font-semibold tracking-tight">Campus Energy Intelligence</h1>
-              <p className="text-xs text-slate-400">
+              <h1 className="text-base font-semibold tracking-tight text-white">Campus Energy Intelligence</h1>
+              <p className="text-[11px] text-slate-400">
                 NILM • Waste Detection • Demand Forecasting • Solar Tariff Optimisation
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {loading && <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />}
-            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
-              Source: {sourceType.toUpperCase()}
+            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-[11px] font-semibold tracking-wide text-amber-300">
+              {sourceType.toUpperCase()}
             </span>
             <select
               value={sourceType}
               onChange={(e) => setSourceType(e.target.value as SourceType)}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm"
+              aria-label="Data source"
+              className="rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 focus:border-emerald-500 focus:outline-none"
             >
               <option value="simulated">Simulated</option>
               <option value="combed">COMBED</option>
@@ -167,7 +168,8 @@ export default function App() {
             <select
               value={selectedCode}
               onChange={(e) => setSelectedCode(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm"
+              aria-label="Campus building"
+              className="rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 focus:border-emerald-500 focus:outline-none"
             >
               {buildings.length > 0 ? (
                 buildings.map((b) => (
@@ -585,9 +587,9 @@ export default function App() {
 
 function KpiCard({ title, value }: { title: string; value: string }) {
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+    <div className="rounded-xl border border-slate-800/80 bg-slate-900/70 p-4 shadow-sm ring-1 ring-white/5 transition hover:border-slate-700">
       <p className="text-xs font-medium text-slate-400">{title}</p>
-      <p className="mt-1 text-2xl font-semibold text-slate-100">{value}</p>
+      <p className="mt-1.5 text-2xl font-semibold tracking-tight text-white tabular-nums">{value}</p>
     </div>
   )
 }
