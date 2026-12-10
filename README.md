@@ -1,6 +1,8 @@
-# Campus Energy Intelligence
+# URJASETU – Campus Energy Intelligence
 
-AI-Powered Energy Monitoring & Optimisation Platform combining **Non-Intrusive Load Monitoring (NILM)**, **Energy Waste & Anomaly Detection**, **Next-Day Demand Forecasting**, **Solar & Tariff-Aware Optimisation (OR-Tools)**, and an **Administration Dashboard**.
+**Intelligent Energy Management for Smart Campuses**
+
+AI-Powered Energy Monitoring & Optimisation Platform combining **Non-Intrusive Load Monitoring (NILM)**, **Classroom Timetable-Aware Waste Detection**, **Energy Waste & Anomaly Detection**, **Next-Day Demand Forecasting**, **Solar & Tariff-Aware Optimisation (OR-Tools)**, a **3D Digital Campus Twin**, and an **Interactive 9-Step Live Campus Demonstration**.
 
 > **Note on Simulator**: The Digital Campus Simulator is developed separately and integrates via the [Simulator Data Contract](docs/SIMULATOR_CONTRACT.md) (REST ingestion endpoints or CSV import).
 
@@ -51,3 +53,8 @@ cd frontend
 npm install
 npm run dev
 ```
+
+## Key URJASETU Capabilities
+- **COMBED Dataset Benchmark Transparency**: Displays exact IIITD COMBED Academic Block chronological split (`58,133` training / `24,915` held-out testing samples at `30s` intervals, `47.06%` submeter coverage, `Water Pump` unavailable) and offline benchmark metrics (`Threshold: 1315.12 W`, `FHMM: 1113.55 W`, `Seq2Point: 683.24 W`).
+- **Classroom Timetable & Energy Monitoring**: Independent, database-persisted `09:00–17:00 IST` timetables for `Classroom 1 (Class A)` through `Classroom 4 (Class D)` with configurable persistence grace thresholds (`AC: 5m`, `Lighting: 5m`, `Projector: 2m`, `Lab Equipment: 5m`, `Fans: 5m`), approved-event overrides, and cross-room laboratory monitoring.
+- **URJASETU Live Campus Demonstration**: Deterministic 9-step walkthrough (`RUN LIVE DEMO`) wired to live backend simulator, NILM, timetable, forecasting, and OR-Tools endpoints with isolated `is_demo` records.

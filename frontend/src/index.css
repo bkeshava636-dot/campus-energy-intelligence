@@ -1,8 +1,22 @@
 @import "tailwindcss";
 
+:root {
+  --urja-text-page: 1.75rem;      /* 28px */
+  --urja-text-section: 1.25rem;   /* 20px */
+  --urja-text-card: 1.0625rem;    /* 17px */
+  --urja-text-body: 0.9375rem;    /* 15px */
+  --urja-text-nav: 0.9375rem;     /* 15px */
+  --urja-text-table: 0.875rem;    /* 14px */
+  --urja-text-secondary: 0.8125rem;/* 13px */
+  --urja-text-metric: 1.875rem;   /* 30px */
+  --urja-text-label: 0.75rem;     /* 12px */
+}
+
 @layer base {
   body {
     font-family: 'Fira Sans', system-ui, -apple-system, sans-serif;
+    font-size: var(--urja-text-body);
+    line-height: 1.5;
     background-color: #0b1120;
     color: #f8fafc;
   }
@@ -14,6 +28,45 @@
   button, select {
     cursor: pointer;
   }
+
+  table {
+    font-size: var(--urja-text-table);
+  }
+}
+
+.urja-page-title {
+  font-size: var(--urja-text-page);
+  line-height: 1.25;
+  font-weight: 700;
+}
+
+.urja-section-title {
+  font-size: var(--urja-text-section);
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+.urja-card-title {
+  font-size: var(--urja-text-card);
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.urja-metric {
+  font-size: var(--urja-text-metric);
+  line-height: 1.15;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.urja-secondary {
+  font-size: var(--urja-text-secondary);
+  line-height: 1.45;
+}
+
+.urja-label {
+  font-size: var(--urja-text-label);
+  line-height: 1.3;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -4,11 +4,13 @@ import {
   AlertTriangle,
   BarChart3,
   Box,
+  CalendarClock,
   CheckCircle2,
   Cpu,
   FlaskConical,
   Gauge,
   Loader2,
+  Play,
   RefreshCw,
   Sun,
   TrendingUp,
@@ -30,6 +32,9 @@ import {
   YAxis,
 } from 'recharts'
 import { api, Building, SourceType, WasteAlert } from './services/api'
+import { CombedInfoPanel } from './components/CombedInfoPanel'
+import { ClassroomTimetablePanel } from './components/ClassroomTimetablePanel'
+import { LiveDemoPanel } from './components/LiveDemoPanel'
 
 const DigitalCampusTwin3D = lazy(() => import('./components/DigitalCampusTwin3D'))
 
@@ -38,24 +43,29 @@ type Tab =
   | 'appliances'
   | 'validation'
   | 'alerts'
+  | 'timetable'
   | 'forecast'
   | 'optimisation'
   | 'experiments'
   | 'twin'
+  | 'demo'
 
 const TABS: { id: Tab; label: string; subtitle: string; icon: any }[] = [
   { id: 'overview', label: 'Overview', subtitle: 'Building aggregate meter & solar balance', icon: Activity },
   { id: 'appliances', label: 'Appliance Monitoring', subtitle: 'Aggregate-only NILM category disaggregation', icon: Cpu },
   { id: 'validation', label: 'Ground-Truth Validation', subtitle: 'Isolated submeter accuracy verification', icon: BarChart3 },
   { id: 'alerts', label: 'Waste Detection', subtitle: 'Evidence-backed anomaly & wastage queue', icon: AlertTriangle },
+  { id: 'timetable', label: 'Classroom Timetable', subtitle: '4-classroom schedules & timetable waste rules (09:00–17:00 IST)', icon: CalendarClock },
   { id: 'forecast', label: 'Demand Forecasting', subtitle: 'Next-day hourly load predictions & error', icon: TrendingUp },
   { id: 'optimisation', label: 'Solar Optimisation', subtitle: 'OR-Tools advisory flexible-load scheduling', icon: Sun },
   { id: 'experiments', label: 'Experiment Results', subtitle: 'Reproducible public & benchmark runs', icon: FlaskConical },
   { id: 'twin', label: '3D Digital Twin', subtitle: 'Interactive campus simulator & 3D visualisation', icon: Box },
+  { id: 'demo', label: 'Live Demo', subtitle: 'URJASETU 9-step deterministic campus walkthrough', icon: Play },
 ]
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('overview')
+  const [demoAutoStart, setDemoAutoStart] = useState<boolean>(false)
   const [buildings, setBuildings] = useState<Building[]>([])
   const [selectedCode, setSelectedCode] = useState<string>('computer_lab')
   const [sourceType, setSourceType] = useState<SourceType>('simulated')
@@ -145,6 +155,7 @@ export default function App() {
 
   const activeTabMeta = TABS.find((t) => t.id === tab) ?? TABS[0]
   const pendingAlertsCount = alerts.filter((a) => a.status === 'pending_confirmation').length
+  const combedNilmExp = experiments.find((e) => e?.experiment_type === 'nilm' && String(e?.dataset_name || '').includes('COMBED'))
 
   return (
     <div className="min-h-screen bg-[#0B1120] text-slate-100 selection:bg-emerald-500/30 lg:flex">
@@ -156,8 +167,8 @@ export default function App() {
               <Zap className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-sm font-bold tracking-tight text-white">Campus Energy</h1>
-              <p className="text-[11px] font-medium text-emerald-400">Intelligence Platform</p>
+              <h1 className="text-lg font-bold tracking-tight text-white">URJASETU</h1>
+              <p className="text-xs font-medium text-emerald-400">Smart Campus Energy</p>
             </div>
           </div>
 
@@ -168,8 +179,11 @@ export default function App() {
               return (
                 <button
                   key={t.id}
-                  onClick={() => setTab(t.id)}
-                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-xs font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  onClick={() => {
+                    setDemoAutoStart(false)
+                    setTab(t.id)
+                  }}
+                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-[14px] font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
                     active
                       ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30 shadow-sm'
                       : 'text-slate-400 hover:bg-white/5 hover:text-slate-100'
@@ -214,12 +228,25 @@ export default function App() {
                 <Zap className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-base font-semibold tracking-tight text-white">{activeTabMeta.label}</h2>
-                <p className="text-xs text-slate-400">{activeTabMeta.subtitle}</p>
+                <h2 className="urja-page-title tracking-tight text-white">{activeTabMeta.label}</h2>
+                <p className="urja-secondary text-slate-400">
+                  URJASETU • {activeTabMeta.subtitle}
+                </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                onClick={() => {
+                  setDemoAutoStart(true)
+                  setTab('demo')
+                }}
+                className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold tracking-wide text-white shadow-sm transition hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+              >
+                <Play className="h-3.5 w-3.5" />
+                RUN LIVE DEMO
+              </button>
+
               <select
                 value={sourceType}
                 onChange={(e) => setSourceType(e.target.value as SourceType)}
@@ -293,6 +320,12 @@ export default function App() {
               >
                 Dismiss
               </button>
+            </div>
+          )}
+
+          {sourceType === 'combed' && tab !== 'experiments' && tab !== 'demo' && tab !== 'timetable' && (
+            <div className="mb-6">
+              <CombedInfoPanel nilmExperiment={combedNilmExp} />
             </div>
           )}
 
@@ -632,8 +665,21 @@ export default function App() {
             </div>
           )}
 
+          {tab === 'timetable' && <ClassroomTimetablePanel />}
+
+          {tab === 'demo' && (
+            <LiveDemoPanel
+              autoStart={demoAutoStart}
+              onExitDemo={() => {
+                setDemoAutoStart(false)
+                setTab('overview')
+              }}
+            />
+          )}
+
           {tab === 'experiments' && (
             <div className="space-y-6">
+              <CombedInfoPanel nilmExperiment={combedNilmExp} />
               {experiments.filter((exp) => exp && (exp.dataset_name || exp.models)).length ? (
                 experiments
                   .filter((exp) => exp && (exp.dataset_name || exp.models))
@@ -760,9 +806,9 @@ function KpiCard({
     <div className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-4 shadow-md backdrop-blur-md transition hover:border-white/20">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="text-xs font-medium text-slate-400">{title}</p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold tracking-tight text-white tabular-nums">{value}</p>
-          <p className="mt-1 text-[11px] text-slate-500">{hint}</p>
+          <p className="urja-label font-medium text-slate-400">{title}</p>
+          <p className="urja-metric mt-1.5 font-mono tracking-tight text-white">{value}</p>
+          <p className="urja-secondary mt-1 text-slate-400">{hint}</p>
         </div>
         <div className={`rounded-xl p-2.5 ring-1 ${accentMap[accent]}`}>
           <Icon className="h-4 w-4" />

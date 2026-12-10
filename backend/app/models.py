@@ -204,3 +204,94 @@ class EvaluationRun(Base):
     source_type: Mapped[str] = mapped_column(String(32), nullable=False)
     split_info: Mapped[str] = mapped_column(Text, nullable=False)
     metrics: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+
+class Classroom(Base):
+    __tablename__ = "classrooms"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    class_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    building_code: Mapped[str] = mapped_column(String(64), default="academic_block", nullable=False)
+    twin_room_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    open_time: Mapped[time] = mapped_column(Time, default=time(9, 0), nullable=False)
+    close_time: Mapped[time] = mapped_column(Time, default=time(17, 0), nullable=False)
+
+    timetable_entries: Mapped[list["TimetableEntry"]] = relationship(
+        back_populates="classroom", cascade="all, delete-orphan"
+    )
+    approved_events: Mapped[list["ApprovedClassroomEvent"]] = relationship(
+        back_populates="classroom", cascade="all, delete-orphan"
+    )
+
+
+class TimetableEntry(Base):
+    __tablename__ = "timetable_entries"
+    __table_args__ = (
+        UniqueConstraint("classroom_id", "start_time", "end_time", name="uq_tt_classroom_slot"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    classroom_id: Mapped[int] = mapped_column(ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False, index=True)
+    period_label: Mapped[str] = mapped_column(String(64), nullable=False)
+    start_time: Mapped[time] = mapped_column(Time, nullable=False)
+    end_time: Mapped[time] = mapped_column(Time, nullable=False)
+    activity_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    is_break: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    approved_event: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    classroom: Mapped["Classroom"] = relationship(back_populates="timetable_entries")
+
+
+class ApprovedClassroomEvent(Base):
+    __tablename__ = "approved_classroom_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    classroom_id: Mapped[int] = mapped_column(ForeignKey("classrooms.id", ondelete="CASCADE"), nullable=False, index=True)
+    event_date: Mapped[date] = mapped_column(Date, nullable=False)
+    start_time: Mapped[time] = mapped_column(Time, nullable=False)
+    end_time: Mapped[time] = mapped_column(Time, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    approved_by: Mapped[str] = mapped_column(String(128), default="campus_admin", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    classroom: Mapped["Classroom"] = relationship(back_populates="approved_events")
+
+
+class TimetableRuleConfig(Base):
+    __tablename__ = "timetable_rule_configs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    category: Mapped[str] = mapped_column(String(32), unique=True, nullable=False)
+    grace_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class TimetableWasteAlert(Base):
+    __tablename__ = "timetable_waste_alerts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    classroom_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("classrooms.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    classroom_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    class_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    scheduled_activity: Mapped[str] = mapped_column(String(64), nullable=False)
+    appliance_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    appliance_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    expected_state: Mapped[str] = mapped_column(String(16), nullable=False)
+    actual_state: Mapped[str] = mapped_column(String(16), nullable=False)
+    power_kw: Mapped[float] = mapped_column(Float, nullable=False)
+    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    duration_minutes: Mapped[float] = mapped_column(Float, nullable=False)
+    estimated_extra_kwh: Mapped[float] = mapped_column(Float, nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), default="medium", nullable=False)
+    evidence: Mapped[dict] = mapped_column(JSON, nullable=False)
+    suggested_action: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="pending_confirmation", nullable=False)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

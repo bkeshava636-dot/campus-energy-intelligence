@@ -117,4 +117,80 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, steps }),
     }),
+
+  // Classroom Timetable & Timetable Waste Detection
+  getClassrooms: () => requestJson<any>('/api/v1/classrooms'),
+
+  updateTimetableEntry: (
+    entryId: number,
+    payload: {
+      activity_type?: string
+      approved_event?: boolean
+      notes?: string | null
+      period_label?: string
+      start_time?: string
+      end_time?: string
+    }
+  ) =>
+    requestJson<any>(`/api/v1/timetables/${entryId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  updateTimetableRule: (category: string, graceMinutes: number) =>
+    requestJson<any>(`/api/v1/timetables/rules/${category}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grace_minutes: graceMinutes }),
+    }),
+
+  getApprovedEvents: () => requestJson<{ events: any[] }>('/api/v1/timetables/approved-events'),
+
+  createApprovedEvent: (payload: {
+    classroom_code: string
+    event_date: string
+    start_time: string
+    end_time: string
+    title: string
+  }) =>
+    requestJson<any>('/api/v1/timetables/approved-events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+
+  deleteApprovedEvent: (eventId: number) =>
+    requestJson<any>(`/api/v1/timetables/approved-events/${eventId}`, { method: 'DELETE' }),
+
+  checkTimetableWaste: (payload?: {
+    ts?: string
+    duration_override_minutes?: number
+    appliance_overrides?: any[]
+    is_demo?: boolean
+  }) =>
+    requestJson<any>('/api/v1/timetables/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload ?? {}),
+    }),
+
+  getTimetableAlerts: (includeDemo = true) =>
+    requestJson<{ alerts: any[] }>(`/api/v1/timetables/alerts?include_demo=${includeDemo}`),
+
+  patchTimetableAlert: (alertId: number, status: 'confirmed' | 'rejected' | 'resolved') =>
+    requestJson<any>(`/api/v1/timetables/alerts/${alertId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status, reviewed_by: 'campus_admin' }),
+    }),
+
+  // URJASETU Live Campus Demo
+  getDemoStatus: () => requestJson<any>('/api/v1/demo/status'),
+  startDemo: () => requestJson<any>('/api/v1/demo/start', { method: 'POST' }),
+  stepDemo: () => requestJson<any>('/api/v1/demo/step', { method: 'POST' }),
+  pauseDemo: () => requestJson<any>('/api/v1/demo/pause', { method: 'POST' }),
+  resumeDemo: () => requestJson<any>('/api/v1/demo/resume', { method: 'POST' }),
+  restartDemo: () => requestJson<any>('/api/v1/demo/restart', { method: 'POST' }),
+  exitDemo: () => requestJson<any>('/api/v1/demo/exit', { method: 'POST' }),
 }

@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.db import Base, SessionLocal, engine
-from app.routers import analytics, ingest, twin
+from app.routers import analytics, demo, ingest, timetable, twin
 from app.seed import seed_defaults
 
 
@@ -21,9 +21,9 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="Campus Energy Intelligence API",
-    version="0.1.0",
-    description="NILM, Waste Detection, Demand Forecasting, and Solar-Aware Tariff Optimisation.",
+    title="URJASETU – Campus Energy Intelligence API",
+    version="0.2.0",
+    description="Intelligent Energy Management for Smart Campuses: NILM, Classroom Timetable Waste Detection, Forecasting, and Solar-Aware Optimisation.",
     lifespan=lifespan,
 )
 
@@ -38,6 +38,8 @@ app.add_middleware(
 app.include_router(ingest.router)
 app.include_router(analytics.router)
 app.include_router(twin.router)
+app.include_router(timetable.router)
+app.include_router(demo.router)
 
 
 @app.get("/health")
