@@ -240,27 +240,27 @@ export default function App() {
                 value={sourceType}
                 onChange={(e) => setSourceType(e.target.value as SourceType)}
                 aria-label="Data source"
-                className="rounded-lg border border-white/15 bg-[#1B2336] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:border-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="rounded-full border border-white/20 bg-gradient-to-b from-[#232D45] to-[#172033] px-4 py-2 text-xs font-semibold text-slate-100 hover:border-emerald-400/50"
               >
-                <option value="simulated">Source: Simulated</option>
-                <option value="combed">Source: COMBED</option>
-                <option value="real_hybrid">Source: Real / Hybrid</option>
+                <option value="simulated" className="bg-slate-900">Source: Simulated</option>
+                <option value="combed" className="bg-slate-900">Source: COMBED</option>
+                <option value="real_hybrid" className="bg-slate-900">Source: Real / Hybrid</option>
               </select>
 
               <select
                 value={selectedCode}
                 onChange={(e) => setSelectedCode(e.target.value)}
                 aria-label="Campus building"
-                className="rounded-lg border border-white/15 bg-[#1B2336] px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:border-slate-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="rounded-full border border-white/20 bg-gradient-to-b from-[#232D45] to-[#172033] px-4 py-2 text-xs font-semibold text-slate-100 hover:border-emerald-400/50"
               >
                 {buildings.length > 0 ? (
                   buildings.map((b) => (
-                    <option key={b.code} value={b.code}>
+                    <option key={b.code} value={b.code} className="bg-slate-900">
                       {b.name}
                     </option>
                   ))
                 ) : (
-                  <option value="computer_lab">Computer Laboratory</option>
+                  <option value="computer_lab" className="bg-slate-900">Computer Laboratory</option>
                 )}
               </select>
 
@@ -268,7 +268,7 @@ export default function App() {
                 onClick={fetchBuildingAnalytics}
                 disabled={loading}
                 aria-label="Refresh analytics"
-                className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#1B2336] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-500/40 hover:text-emerald-300 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-gradient-to-b from-emerald-500/20 to-emerald-600/10 px-4 py-2 text-xs font-semibold text-emerald-200 hover:border-emerald-400/60 hover:text-white disabled:opacity-60"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-emerald-400' : ''}`} />
                 <span className="hidden sm:inline">Refresh</span>

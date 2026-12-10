@@ -146,16 +146,20 @@ export function ClassroomTimetablePanel() {
             <button
               key={cls.code}
               onClick={() => setSelectedCode(cls.code)}
-              className={`rounded-2xl border p-4 text-left transition ${
+              className={`rounded-full border px-5 py-3 text-left transition ${
                 active
-                  ? 'border-emerald-400/50 bg-emerald-500/15 shadow-md'
-                  : 'border-white/10 bg-[#1B2336]/75 hover:border-white/25'
+                  ? 'border-emerald-400/60 bg-gradient-to-r from-emerald-500/25 to-sky-500/15 shadow-md'
+                  : 'border-white/15 bg-[#1B2336]/80 hover:border-white/30'
               }`}
             >
-              <p className="urja-label font-mono uppercase text-emerald-300">{cls.class_name}</p>
-              <p className="urja-card-title mt-0.5 text-white">{cls.name}</p>
-              <p className="urja-secondary mt-1 text-slate-400">
-                {cls.timetable?.length ?? 0} scheduled slots • 09:00–17:00
+              <div className="flex items-center justify-between gap-2">
+                <p className="urja-card-title text-white">{cls.name}</p>
+                <span className="urja-label rounded-full bg-emerald-500/20 px-2.5 py-0.5 font-mono uppercase text-emerald-300">
+                  {cls.class_name}
+                </span>
+              </div>
+              <p className="urja-secondary mt-0.5 text-slate-400">
+                {cls.timetable?.length ?? 0} slots • 09:00–17:00
               </p>
             </button>
           )
