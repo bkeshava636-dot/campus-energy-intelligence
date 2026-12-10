@@ -236,17 +236,6 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                onClick={() => {
-                  setDemoAutoStart(true)
-                  setTab('demo')
-                }}
-                className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold tracking-wide text-white shadow-sm transition hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-              >
-                <Play className="h-3.5 w-3.5" />
-                RUN LIVE DEMO
-              </button>
-
               <select
                 value={sourceType}
                 onChange={(e) => setSourceType(e.target.value as SourceType)}
@@ -323,7 +312,7 @@ export default function App() {
             </div>
           )}
 
-          {sourceType === 'combed' && tab !== 'experiments' && tab !== 'demo' && tab !== 'timetable' && (
+          {sourceType === 'combed' && tab === 'overview' && (
             <div className="mb-6">
               <CombedInfoPanel nilmExperiment={combedNilmExp} />
             </div>
@@ -679,7 +668,6 @@ export default function App() {
 
           {tab === 'experiments' && (
             <div className="space-y-6">
-              <CombedInfoPanel nilmExperiment={combedNilmExp} />
               {experiments.filter((exp) => exp && (exp.dataset_name || exp.models)).length ? (
                 experiments
                   .filter((exp) => exp && (exp.dataset_name || exp.models))
