@@ -203,6 +203,10 @@ class Seq2PointNilmModel:
         self.seed = seed
         self.scale_w = 5000.0
         self.active_categories: List[str] = list(TARGET_CATEGORIES)
+        self.is_trained: bool = False
+        self.training_dataset: str | None = None
+        self.checkpoint_path: str | None = None
+        self.model_version: str = "seq2point-combed-v1"
         torch.manual_seed(self.seed)
         self.net = _Seq2PointNet(self.window_size, len(TARGET_CATEGORIES))
 
@@ -269,9 +273,64 @@ class Seq2PointNilmModel:
                     break
 
         self.net.load_state_dict(best_state)
+        self.is_trained = True
         return self
 
+    def save_checkpoint(self, path: str | Path, metadata: dict | None = None) -> Path:
+        from pathlib import Path as _Path
+
+        if not self.is_trained:
+            raise RuntimeError("Refusing to save an untrained Seq2PointNilmModel checkpoint.")
+        out_path = _Path(path)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "model_name": self.name,
+            "model_version": self.model_version,
+            "window_size": self.window_size,
+            "scale_w": self.scale_w,
+            "active_categories": list(self.active_categories),
+            "seed": self.seed,
+            "training_dataset": self.training_dataset or "unknown",
+            "state_dict": self.net.state_dict(),
+            "metadata": metadata or {},
+        }
+        torch.save(payload, out_path)
+        self.checkpoint_path = str(out_path)
+        return out_path
+
+    @classmethod
+    def load_checkpoint(cls, path: str | Path) -> "Seq2PointNilmModel":
+        from pathlib import Path as _Path
+
+        ckpt_path = _Path(path)
+        if not ckpt_path.exists():
+            raise FileNotFoundError(f"Seq2Point checkpoint not found: {ckpt_path}")
+        payload = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+        required = {"window_size", "scale_w", "active_categories", "state_dict"}
+        missing = required - set(payload.keys())
+        if missing:
+            raise ValueError(f"Invalid Seq2Point checkpoint {ckpt_path}: missing keys {sorted(missing)}")
+
+        model = cls(
+            window_size=int(payload["window_size"]),
+            seed=int(payload.get("seed", 42)),
+        )
+        model.scale_w = float(payload["scale_w"])
+        model.active_categories = list(payload["active_categories"])
+        model.model_version = str(payload.get("model_version", "seq2point-combed-v1"))
+        model.training_dataset = str(payload.get("training_dataset", "COMBED (IIIT Delhi - Academic Block)"))
+        model.net.load_state_dict(payload["state_dict"])
+        model.net.eval()
+        model.is_trained = True
+        model.checkpoint_path = str(ckpt_path)
+        return model
+
     def predict(self, agg_w: np.ndarray) -> pd.DataFrame:
+        if not self.is_trained:
+            raise RuntimeError(
+                "Seq2PointNilmModel is not trained and no verified checkpoint was loaded. "
+                "Refusing to run inference with random weights."
+            )
         self.net.eval()
         with torch.no_grad():
             x = torch.from_numpy(self._make_windows(agg_w))

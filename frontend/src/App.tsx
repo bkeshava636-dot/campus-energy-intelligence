@@ -82,6 +82,9 @@ export default function App() {
   const [optResult, setOptResult] = useState<any>(null)
   const [experiments, setExperiments] = useState<any[]>([])
   const [requiredHours, setRequiredHours] = useState<number>(2)
+  const [nilmModel, setNilmModel] = useState<'auto' | 'seq2point' | 'fhmm' | 'threshold'>('auto')
+  const [nilmStatus, setNilmStatus] = useState<any>(null)
+  const [runningNilm, setRunningNilm] = useState<boolean>(false)
 
   useEffect(() => {
     api
@@ -94,15 +97,24 @@ export default function App() {
       .getExperiments()
       .then((res) => setExperiments(res.experiments ?? []))
       .catch(() => {})
+    api
+      .getNilmStatus()
+      .then((st) => setNilmStatus(st))
+      .catch(() => {})
   }, [])
+
+  const effectiveNilmModel: string =
+    nilmModel === 'auto'
+      ? (nilmStatus?.preferred_models?.[sourceType] ?? (sourceType === 'combed' ? 'seq2point' : 'fhmm'))
+      : nilmModel
 
   const fetchBuildingAnalytics = useCallback(() => {
     setLoading(true)
     setError(null)
     return Promise.all([
       api.getOverview(selectedCode, sourceType),
-      api.getNilm(selectedCode, sourceType),
-      api.getValidation(selectedCode, sourceType),
+      api.getNilm(selectedCode, sourceType, effectiveNilmModel),
+      api.getValidation(selectedCode, sourceType, effectiveNilmModel),
       api.getAlerts(selectedCode),
       api.getForecast(selectedCode, sourceType),
     ])
@@ -120,7 +132,20 @@ export default function App() {
       .finally(() => {
         setLoading(false)
       })
-  }, [selectedCode, sourceType])
+  }, [selectedCode, sourceType, effectiveNilmModel])
+
+  const handleRunNilm = async () => {
+    setRunningNilm(true)
+    setError(null)
+    try {
+      await api.runNilm(selectedCode, sourceType, effectiveNilmModel)
+      await fetchBuildingAnalytics()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to run NILM inference')
+    } finally {
+      setRunningNilm(false)
+    }
+  }
 
   useEffect(() => {
     fetchBuildingAnalytics()
@@ -392,19 +417,82 @@ export default function App() {
 
           {tab === 'appliances' && (
             <div className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg ">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-white">
+                  <h3 className="urja-card-title text-white">
                     NILM Appliance-Category Estimates (Including Unknown / Residual)
                   </h3>
-                  <p className="text-xs text-slate-400">
+                  <p className="urja-secondary text-slate-400">
                     Disaggregated from aggregate readings only; unexplained load stays visible as Residual.
                   </p>
                 </div>
-                <span className="rounded-full bg-sky-500/10 px-2.5 py-0.5 font-mono text-[11px] text-sky-300 ring-1 ring-sky-500/25">
-                  Model: FHMM
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={nilmModel}
+                    onChange={(e) => setNilmModel(e.target.value as any)}
+                    aria-label="NILM Model"
+                    className="rounded-full border border-white/15 bg-[#1A2232] px-4 py-1.5 text-xs font-medium text-slate-200"
+                  >
+                    <option value="auto" className="bg-[#131A26]">
+                      Auto (Preferred: {sourceType === 'combed' ? 'Seq2Point' : 'FHMM'})
+                    </option>
+                    <option value="seq2point" className="bg-[#131A26]">Seq2Point (COMBED Trained)</option>
+                    <option value="fhmm" className="bg-[#131A26]">FHMM</option>
+                    <option value="threshold" className="bg-[#131A26]">Threshold</option>
+                  </select>
+
+                  <button
+                    onClick={() => void handleRunNilm()}
+                    disabled={runningNilm}
+                    className="flex items-center gap-1.5 rounded-full border border-white/15 bg-[#1A2232] px-4 py-1.5 text-xs font-semibold text-emerald-300 hover:border-emerald-400/40 disabled:opacity-50"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    {runningNilm ? 'Running...' : 'Run NILM'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Active Model Provenance Bar */}
+              <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-white/[0.08] bg-[#0D121C] px-3.5 py-2.5 font-mono text-xs text-slate-300">
+                <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-white">
+                  Model: {effectiveNilmModel.toUpperCase()}
+                </span>
+                <span className="rounded-full bg-white/[0.04] px-2.5 py-0.5 text-slate-300">
+                  Version:{' '}
+                  {effectiveNilmModel === 'seq2point'
+                    ? (nilmStatus?.seq2point_checkpoint?.model_version ?? 'seq2point-combed-v1')
+                    : 'phase2-v2.0'}
+                </span>
+                <span className="rounded-full bg-white/[0.04] px-2.5 py-0.5 text-slate-300">
+                  Training Dataset:{' '}
+                  {effectiveNilmModel === 'seq2point'
+                    ? (nilmStatus?.seq2point_checkpoint?.training_dataset ?? 'COMBED (IIIT Delhi - Academic Block)')
+                    : 'Default / Per-Building Priors'}
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 ${
+                    effectiveNilmModel === 'seq2point' && nilmStatus?.seq2point_checkpoint?.valid
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : 'bg-white/[0.04] text-slate-300'
+                  }`}
+                >
+                  Checkpoint:{' '}
+                  {effectiveNilmModel === 'seq2point'
+                    ? nilmStatus?.seq2point_checkpoint?.valid
+                      ? 'Verified (.pt loaded)'
+                      : 'Unavailable'
+                    : 'Rule / Prior States'}
                 </span>
               </div>
+
+              {effectiveNilmModel === 'seq2point' && (
+                <p className="mb-3 text-xs text-amber-300/90">
+                  Note: Water Pump is masked to 0 W for COMBED Seq2Point because the COMBED Academic Block dataset
+                  does not include a water-pump ground-truth channel.
+                </p>
+              )}
+
               {nilmData.length ? (
                 <div className="h-80">
                   <ResponsiveContainer width="100%" height="100%">
@@ -423,7 +511,7 @@ export default function App() {
                   </ResponsiveContainer>
                 </div>
               ) : (
-                <EmptyState message="Run NILM inference via POST /api/v1/buildings/{code}/nilm/run after ingesting aggregate data." />
+                <EmptyState message="No predictions stored for this model/source yet. Click Run NILM above to execute aggregate-only inference." />
               )}
             </div>
           )}

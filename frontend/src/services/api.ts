@@ -44,11 +44,23 @@ export const api = {
   getOverview: (code: string, sourceType: SourceType) =>
     requestJson<any>(`/api/v1/buildings/${code}/overview?source_type=${sourceType}`),
 
-  getNilm: (code: string, sourceType: SourceType, model = 'fhmm') =>
-    requestJson<any[]>(`/api/v1/buildings/${code}/nilm?model_name=${model}&source_type=${sourceType}`),
+  getNilmStatus: () => requestJson<any>('/api/v1/nilm/status'),
 
-  getValidation: (code: string, sourceType: SourceType, model = 'fhmm') =>
-    requestJson<any>(`/api/v1/buildings/${code}/validation?model_name=${model}&source_type=${sourceType}`),
+  runNilm: (code: string, sourceType: SourceType, model?: string) =>
+    requestJson<any>(
+      `/api/v1/buildings/${code}/nilm/run?source_type=${sourceType}${model ? `&model_name=${model}` : ''}`,
+      { method: 'POST' }
+    ),
+
+  getNilm: (code: string, sourceType: SourceType, model?: string) =>
+    requestJson<any[]>(
+      `/api/v1/buildings/${code}/nilm?source_type=${sourceType}${model ? `&model_name=${model}` : ''}`
+    ),
+
+  getValidation: (code: string, sourceType: SourceType, model?: string) =>
+    requestJson<any>(
+      `/api/v1/buildings/${code}/validation?source_type=${sourceType}${model ? `&model_name=${model}` : ''}`
+    ),
 
   getAlerts: (code: string) =>
     requestJson<WasteAlert[]>(`/api/v1/alerts?building_code=${code}`),
@@ -79,7 +91,8 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getTwinHierarchy: () => requestJson<any>('/api/v1/twin/hierarchy'),
+  getTwinHierarchy: (model?: string) =>
+    requestJson<any>(`/api/v1/twin/hierarchy${model ? `?model_name=${model}` : ''}`),
   toggleTwinAppliance: (applianceId: string, enabled: boolean) =>
     requestJson<any>(`/api/v1/twin/appliances/${applianceId}/state`, {
       method: 'POST',

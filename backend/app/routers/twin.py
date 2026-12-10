@@ -5,12 +5,12 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 import uuid
 import pandas as pd
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.twin_bridge import (
     TARGET_CATEGORIES,
-    estimate_categories_from_aggregate,
+    estimate_categories_with_meta,
     twin_runtime,
 )
 from simulator.scenarios import ScenarioEvent
@@ -99,12 +99,18 @@ def _active_alerts(latest_ts: pd.Timestamp, gt_by_app: Dict[str, Dict[str, Any]]
 
 
 @router.get("/hierarchy")
-def get_twin_hierarchy() -> Dict[str, Any]:
+def get_twin_hierarchy(model_name: Optional[str] = Query(None, pattern="^(threshold|fhmm|seq2point)$")) -> Dict[str, Any]:
+    resolved_model = model_name if isinstance(model_name, str) and model_name else None
     latest_ts, agg_by_b, gt_by_app, bg_by_b, sol_by_b = _latest_snapshots()
-    nilm_by_b = {
-        bid: estimate_categories_from_aggregate(bid, metrics["aggregate_power_kw"], latest_ts)
-        for bid, metrics in agg_by_b.items()
-    }
+    nilm_by_b: Dict[str, Dict[str, float]] = {}
+    nilm_meta: Optional[Dict[str, Any]] = None
+    for bid, metrics in agg_by_b.items():
+        cats, meta_dict = estimate_categories_with_meta(
+            bid, metrics["aggregate_power_kw"], latest_ts, model_name=resolved_model
+        )
+        nilm_by_b[bid] = cats
+        if nilm_meta is None:
+            nilm_meta = meta_dict
     alerts = _active_alerts(latest_ts, gt_by_app, nilm_by_b)
     alert_by_app = {a["appliance_id"]: a for a in alerts if a.get("appliance_id")}
     alert_by_room = {a["room_id"]: a for a in alerts if a.get("room_id")}
@@ -210,6 +216,7 @@ def get_twin_hierarchy() -> Dict[str, Any]:
         "simulator_status": twin_runtime.sim.status,
         "total_campus_power_kw": round(sum(b["aggregate_power_kw"] for b in buildings_payload), 3),
         "total_solar_power_kw": round(sum(b["solar_power_kw"] for b in buildings_payload), 3),
+        "nilm_model_metadata": nilm_meta,
         "alerts": alerts,
         "buildings": buildings_payload,
     }

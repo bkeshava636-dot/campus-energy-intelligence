@@ -1,0 +1,62 @@
+{
+  "model_name": "seq2point",
+  "model_version": "seq2point-combed-v1",
+  "training_dataset": "COMBED (IIIT Delhi - Academic Block)",
+  "sampling_interval": "30s",
+  "window_size": 19,
+  "scale_w": 58734.12109375,
+  "active_categories": [
+    "ac",
+    "lighting",
+    "lab_equipment"
+  ],
+  "masked_categories": [
+    "water_pump"
+  ],
+  "train_range": {
+    "start": "2014-06-02 07:56:00+00:00",
+    "end": "2014-06-22 12:22:00+00:00",
+    "samples": 58133
+  },
+  "test_range": {
+    "start": "2014-06-22 12:22:30+00:00",
+    "end": "2014-07-01 03:59:30+00:00",
+    "samples": 24915
+  },
+  "offline_heldout_metrics": {
+    "per_category": {
+      "ac": {
+        "mae_w": 1427.31,
+        "normalised_energy_error": 0.1402,
+        "event_precision": 0.9878,
+        "event_recall": 0.8184,
+        "event_f1": 0.8951,
+        "active_threshold_w": 200.0
+      },
+      "lighting": {
+        "mae_w": 484.07,
+        "normalised_energy_error": 0.1243,
+        "event_precision": 0.9034,
+        "event_recall": 0.7966,
+        "event_f1": 0.8466,
+        "active_threshold_w": 1628.7
+      },
+      "lab_equipment": {
+        "mae_w": 138.36,
+        "normalised_energy_error": 0.0137,
+        "event_precision": 0.6724,
+        "event_recall": 0.8822,
+        "event_f1": 0.7632,
+        "active_threshold_w": 1723.1
+      }
+    },
+    "overall_mae_w": 683.24,
+    "fraction_energy_explained": 0.4387,
+    "residual_fraction": 0.5613,
+    "false_positive_absent_w": 0.0,
+    "false_positive_by_category": {
+      "water_pump": 0.0
+    }
+  },
+  "trained_at_utc": "2026-12-10T08:52:05.400443+00:00"
+}

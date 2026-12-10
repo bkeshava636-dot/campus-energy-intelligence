@@ -25,7 +25,11 @@ from ml.anomaly.detector import detect_waste_alerts
 from ml.evaluation.validation_service import evaluate_building_nilm
 from ml.forecasting.models import predict_next_day_24h, train_and_evaluate_forecasters
 from ml.forecasting.solar_weather import build_solar_tariff_day
-from ml.nilm.inference_service import infer_from_aggregate_records
+from ml.nilm.inference_service import (
+    get_nilm_deployment_status,
+    get_preferred_model_name,
+    infer_from_aggregate_records,
+)
 from ml.optimisation.scheduler import optimise_flexible_schedule
 
 router = APIRouter(prefix="/api/v1", tags=["Analytics"])
@@ -90,14 +94,20 @@ def building_overview(
     }
 
 
+@router.get("/nilm/status")
+def nilm_deployment_status():
+    return get_nilm_deployment_status()
+
+
 @router.post("/buildings/{code}/nilm/run")
 def run_nilm_inference(
     code: str,
-    model_name: str = Query("fhmm", pattern="^(threshold|fhmm|seq2point)$"),
+    model_name: Optional[str] = Query(None, pattern="^(threshold|fhmm|seq2point)$"),
     source_type: str = Query("simulated"),
     db: Session = Depends(get_db),
 ):
     """Runs NILM inference strictly from aggregate_meter_readings (never accesses ground truth)."""
+    resolved_model = model_name or get_preferred_model_name(source_type)
     b = _get_building(db, code)
     agg_rows = (
         db.query(AggregateMeterReading)
@@ -109,14 +119,19 @@ def run_nilm_inference(
         raise HTTPException(status_code=400, detail="No aggregate meter readings found for this building.")
 
     agg_records = [{"ts": r.ts, "total_power_w": r.total_power_w} for r in agg_rows]
-    pred_df, meta = infer_from_aggregate_records(agg_records, model_name=model_name, source_type=source_type)
+    try:
+        pred_df, meta = infer_from_aggregate_records(
+            agg_records, model_name=resolved_model, source_type=source_type
+        )
+    except (FileNotFoundError, RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
 
     for idx in range(len(pred_df)):
         row = pred_df.iloc[idx]
         ts_val = pd.to_datetime(row["ts"]).to_pydatetime()
         existing = (
             db.query(NilmPrediction)
-            .filter_by(building_id=b.id, ts=ts_val, model_name=model_name, source_type=source_type)
+            .filter_by(building_id=b.id, ts=ts_val, model_name=resolved_model, source_type=source_type)
             .first()
         )
         vals = dict(
@@ -130,13 +145,24 @@ def run_nilm_inference(
             for k, v in vals.items():
                 setattr(existing, k, v)
         else:
-            db.add(NilmPrediction(building_id=b.id, ts=ts_val, model_name=model_name, source_type=source_type, **vals))
+            db.add(
+                NilmPrediction(
+                    building_id=b.id,
+                    ts=ts_val,
+                    model_name=resolved_model,
+                    source_type=source_type,
+                    **vals,
+                )
+            )
     db.commit()
     return {
         "status": "ok",
         "building_code": code,
         "model_name": meta.model_name,
         "model_version": meta.model_version,
+        "training_dataset": meta.training_dataset,
+        "checkpoint_status": meta.checkpoint_status,
+        "active_categories": meta.active_categories,
         "source_type": meta.source_type,
         "window_size": meta.window_size,
         "incomplete_window_padded": meta.incomplete_window_padded,
@@ -147,15 +173,16 @@ def run_nilm_inference(
 @router.get("/buildings/{code}/nilm", response_model=list[NilmPredictionOut])
 def get_nilm_predictions(
     code: str,
-    model_name: str = Query("fhmm"),
+    model_name: Optional[str] = Query(None, pattern="^(threshold|fhmm|seq2point)$"),
     source_type: str = Query("simulated"),
     limit: int = Query(200, le=2000),
     db: Session = Depends(get_db),
 ):
+    resolved_model = model_name or get_preferred_model_name(source_type)
     b = _get_building(db, code)
     rows = (
         db.query(NilmPrediction)
-        .filter_by(building_id=b.id, model_name=model_name, source_type=source_type)
+        .filter_by(building_id=b.id, model_name=resolved_model, source_type=source_type)
         .order_by(NilmPrediction.ts.desc())
         .limit(limit)
         .all()
@@ -166,12 +193,13 @@ def get_nilm_predictions(
 @router.get("/buildings/{code}/validation")
 def get_nilm_validation(
     code: str,
-    model_name: str = Query("fhmm"),
+    model_name: Optional[str] = Query(None, pattern="^(threshold|fhmm|seq2point)$"),
     source_type: str = Query("simulated"),
     db: Session = Depends(get_db),
 ):
+    resolved_model = model_name or get_preferred_model_name(source_type)
     b = _get_building(db, code)
-    return evaluate_building_nilm(db, b.id, model_name=model_name, source_type=source_type)
+    return evaluate_building_nilm(db, b.id, model_name=resolved_model, source_type=source_type)
 
 
 @router.post("/buildings/{code}/alerts/scan")

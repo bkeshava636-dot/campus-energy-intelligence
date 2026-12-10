@@ -300,14 +300,16 @@ def build_campus_hierarchy_and_config(
     return cfg, layouts, app_loc_map
 
 
-def estimate_categories_from_aggregate(
+def estimate_categories_with_meta(
     building_id: str,
     aggregate_power_kw: float,
     timestamp: pd.Timestamp,
-) -> Dict[str, float]:
-    """NILM inference using ONLY aggregate meter readings via cached FhmmNilmModel (never reads ground truth)."""
+    model_name: str | None = None,
+) -> Tuple[Dict[str, float], Dict[str, Any]]:
+    """NILM inference using ONLY aggregate meter readings (never reads ground truth)."""
     from ml.nilm.inference_service import infer_from_aggregate_records
 
+    resolved = model_name if isinstance(model_name, str) and model_name else "fhmm"
     agg_df = twin_runtime.sim.history.aggregate_meter
     b_rows = agg_df[agg_df["building_id"] == building_id].tail(24)
     if b_rows.empty:
@@ -318,10 +320,12 @@ def estimate_categories_from_aggregate(
             for _, r in b_rows.iterrows()
         ]
 
-    model = twin_runtime.get_nilm_model(building_id)
-    pred_df, _ = infer_from_aggregate_records(records, model_name="fhmm", source_type="simulated", fitted_model=model)
+    fitted = twin_runtime.get_nilm_model(building_id) if resolved == "fhmm" else None
+    pred_df, meta = infer_from_aggregate_records(
+        records, model_name=resolved, source_type="simulated", fitted_model=fitted
+    )
     last = pred_df.iloc[-1]
-    return {
+    cats = {
         "ac_system": round(float(last["ac"]) / 1000.0, 3),
         "lighting": round(float(last["lighting"]) / 1000.0, 3),
         "computers": 0.0,
@@ -330,6 +334,25 @@ def estimate_categories_from_aggregate(
         "general_load": 0.0,
         "unknown_residual": round(float(last["residual"]) / 1000.0, 3),
     }
+    meta_dict = {
+        "model_name": meta.model_name,
+        "model_version": meta.model_version,
+        "training_dataset": meta.training_dataset,
+        "checkpoint_status": meta.checkpoint_status,
+        "active_categories": meta.active_categories,
+    }
+    return cats, meta_dict
+
+
+def estimate_categories_from_aggregate(
+    building_id: str,
+    aggregate_power_kw: float,
+    timestamp: pd.Timestamp,
+    model_name: str | None = None,
+) -> Dict[str, float]:
+    """Backwards-compatible wrapper returning category kW estimates only."""
+    cats, _ = estimate_categories_with_meta(building_id, aggregate_power_kw, timestamp, model_name=model_name)
+    return cats
 
 
 class TwinRuntime:
