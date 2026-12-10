@@ -259,6 +259,7 @@ def update_appliance_power(appliance_id: str, req: AppliancePowerRequest) -> Dic
 
     with twin_runtime.lock:
         target.rated_power_kw = round(float(req.rated_power_kw), 3)
+        twin_runtime._nilm_models.pop(bid, None)
         twin_runtime.last_state_change[appliance_id] = twin_runtime.sim.current_time.isoformat()
         twin_runtime.sim.advance_time(1)
     sync_twin_to_db()

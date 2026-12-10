@@ -451,7 +451,42 @@ export default function DigitalCampusTwin3D() {
             </button>
           </div>
 
-          {selectedApp ? (
+          {dataMode === 'nilm' && selectedBuilding ? (
+            <div className="space-y-2 rounded-lg border border-purple-500/30 bg-slate-950 p-3">
+              <div className="font-bold text-purple-300">{selectedBuilding.name} — NILM Estimates</div>
+              <div className="text-slate-400">Aggregate Input: {selectedBuilding.aggregate_power_kw} kW</div>
+              <div className="space-y-1 pt-1">
+                {Object.entries(selectedBuilding.nilm_estimates_kw || {}).map(([k, v]: [string, any]) => (
+                  <div key={k} className="flex justify-between text-purple-200">
+                    <span>{k}</span>
+                    <span>{Number(v).toFixed(2)} kW</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : dataMode === 'nilm' ? (
+            <div className="space-y-2">
+              <div className="text-[11px] font-semibold text-purple-300 uppercase">Campus NILM Estimates (Aggregate-Only)</div>
+              {(hierarchy?.buildings || []).map((b: any) => (
+                <button
+                  key={b.id}
+                  onClick={() => setSelectedBuildingId(b.id)}
+                  className="w-full rounded-lg border border-purple-500/20 bg-slate-950 p-2.5 text-left hover:border-purple-400"
+                >
+                  <div className="flex justify-between font-semibold text-white">
+                    <span>{b.name}</span>
+                    <span className="text-purple-300">{b.aggregate_power_kw} kW</span>
+                  </div>
+                  <div className="mt-1 grid grid-cols-2 gap-x-2 text-[11px] text-slate-400">
+                    <span>AC: {Number(b.nilm_estimates_kw?.ac_system ?? 0).toFixed(2)} kW</span>
+                    <span>Light: {Number(b.nilm_estimates_kw?.lighting ?? 0).toFixed(2)} kW</span>
+                    <span>Lab: {Number(b.nilm_estimates_kw?.lab_equipment ?? 0).toFixed(2)} kW</span>
+                    <span>Resid: {Number(b.nilm_estimates_kw?.unknown_residual ?? 0).toFixed(2)} kW</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          ) : selectedApp ? (
             <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950 p-3">
               <div className="font-bold text-white">{selectedApp.name}</div>
               <div>Category: {selectedApp.category}</div>
@@ -519,23 +554,16 @@ export default function DigitalCampusTwin3D() {
               <div className="font-bold text-white">{selectedBuilding.name}</div>
               <div>Aggregate: {selectedBuilding.aggregate_power_kw} kW | Solar: {selectedBuilding.solar_power_kw} kW</div>
               <div className="space-y-1 pt-1">
-                {dataMode === 'nilm'
-                  ? Object.entries(selectedBuilding.nilm_estimates_kw || {}).map(([k, v]: [string, any]) => (
-                      <div key={k} className="flex justify-between text-purple-300">
-                        <span>{k}</span>
-                        <span>{Number(v).toFixed(2)} kW</span>
-                      </div>
-                    ))
-                  : selectedBuilding.floors.flatMap((fl: any) => fl.rooms).map((rm: any) => (
-                      <button
-                        key={rm.id}
-                        onClick={() => setSelectedRoomId(rm.id)}
-                        className="flex w-full justify-between rounded bg-slate-900 px-2 py-1 text-left hover:bg-slate-800"
-                      >
-                        <span>{rm.name}</span>
-                        <span className="text-emerald-400">{rm.total_power_kw} kW</span>
-                      </button>
-                    ))}
+                {selectedBuilding.floors.flatMap((fl: any) => fl.rooms).map((rm: any) => (
+                  <button
+                    key={rm.id}
+                    onClick={() => setSelectedRoomId(rm.id)}
+                    className="flex w-full justify-between rounded bg-slate-900 px-2 py-1 text-left hover:bg-slate-800"
+                  >
+                    <span>{rm.name}</span>
+                    <span className="text-emerald-400">{rm.total_power_kw} kW</span>
+                  </button>
+                ))}
               </div>
             </div>
           ) : (

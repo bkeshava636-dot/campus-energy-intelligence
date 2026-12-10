@@ -354,10 +354,29 @@ class TwinRuntime:
             model = FhmmNilmModel()
             b_cfg = self.config.buildings.get(building_id)
             if b_cfg is not None:
-                has_pump = any(a.category == "water_pump" for a in b_cfg.appliances)
-                if not has_pump:
-                    model.active_categories = ["ac", "lighting", "lab_equipment"]
-                    model.states["water_pump"] = [0.0]
+                cat_map = {
+                    "ac_system": "ac",
+                    "lighting": "lighting",
+                    "computers": "lab_equipment",
+                    "lab_equipment": "lab_equipment",
+                    "water_pump": "water_pump",
+                }
+                totals_w: Dict[str, List[float]] = {c: [] for c in ("ac", "lighting", "lab_equipment", "water_pump")}
+                for a in b_cfg.appliances:
+                    mapped = cat_map.get(a.category)
+                    if mapped:
+                        totals_w[mapped].append(float(a.rated_power_kw) * 1000.0)
+                active = []
+                for cat in ("ac", "lighting", "lab_equipment", "water_pump"):
+                    vals = totals_w[cat]
+                    if not vals:
+                        model.states[cat] = [0.0]
+                    else:
+                        active.append(cat)
+                        s_sum = sum(vals)
+                        model.states[cat] = sorted(list({0.0, round(s_sum * 0.5, 1), round(s_sum, 1)}))
+                model.active_categories = active or ["ac", "lighting", "lab_equipment"]
+                model.background_states = [0.0, 500.0, 1500.0, 3000.0]
             self._nilm_models[building_id] = model
         return self._nilm_models[building_id]
 
