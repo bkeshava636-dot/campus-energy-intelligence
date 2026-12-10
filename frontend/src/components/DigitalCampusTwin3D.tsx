@@ -2,33 +2,52 @@ import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { api } from '../services/api'
+import { buildDetailedAppliance } from './twin3d/ApplianceModels'
+import { buildArchitecturalShell } from './twin3d/CampusBuildingBuilder'
+import { buildCampusEnvironment, EnvironmentRig } from './twin3d/CampusEnvironment'
 
 type VisualMode = 'normal' | 'heatmap' | 'status' | 'waste' | 'flow'
 type DataMode = 'ground_truth' | 'nilm'
+
+interface HoverInfo {
+  x: number
+  y: number
+  title: string
+  lines: string[]
+}
 
 export default function DigitalCampusTwin3D() {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [hierarchy, setHierarchy] = useState<any>(null)
   const [visualMode, setVisualMode] = useState<VisualMode>('normal')
   const [dataMode, setDataMode] = useState<DataMode>('ground_truth')
+  const [isNight, setIsNight] = useState<boolean>(false)
   const [selectedBuildingId, setSelectedBuildingId] = useState<string | null>(null)
   const [selectedFloorId, setSelectedFloorId] = useState<string>('all')
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null)
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [editPowerKw, setEditPowerKw] = useState<string>('')
+  const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null)
   const [webglOk, setWebglOk] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
+
+  const hierarchyRef = useRef<any>(null)
+  const visualModeRef = useRef<VisualMode>('normal')
+  hierarchyRef.current = hierarchy
+  visualModeRef.current = visualMode
 
   const sceneRefs = useRef<{
     scene?: THREE.Scene
     camera?: THREE.PerspectiveCamera
     renderer?: THREE.WebGLRenderer
     controls?: OrbitControls
+    envRig?: EnvironmentRig
     buildingGroups: Map<string, any>
     roomMeshes: Map<string, any>
     appMeshes: Map<string, any>
     flowGroup: THREE.Group
+    flowParticles: { mesh: THREE.Mesh; start: THREE.Vector3; end: THREE.Vector3; t: number; speed: number }[]
     camPos: THREE.Vector3
     camLook: THREE.Vector3
     animating: boolean
@@ -37,8 +56,9 @@ export default function DigitalCampusTwin3D() {
     roomMeshes: new Map(),
     appMeshes: new Map(),
     flowGroup: new THREE.Group(),
-    camPos: new THREE.Vector3(0, 42, 62),
-    camLook: new THREE.Vector3(0, 0, 2),
+    flowParticles: [],
+    camPos: new THREE.Vector3(0, 48, 74),
+    camLook: new THREE.Vector3(0, 1, 2),
     animating: false,
   })
 
@@ -78,45 +98,26 @@ export default function DigitalCampusTwin3D() {
     const h = el.clientHeight || 560
 
     const scene = new THREE.Scene()
-    scene.fog = new THREE.FogExp2(0x0b1120, 0.0045)
-
-    const camera = new THREE.PerspectiveCamera(45, w / h, 0.5, 350)
+    const camera = new THREE.PerspectiveCamera(44, w / h, 0.5, 400)
     camera.position.copy(sceneRefs.current.camPos)
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
     renderer.setSize(w, h)
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
     el.appendChild(renderer.domElement)
 
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.enableDamping = true
-    controls.maxPolarAngle = Math.PI / 2.05
-    controls.minDistance = 6
-    controls.maxDistance = 130
+    controls.dampingFactor = 0.07
+    controls.maxPolarAngle = Math.PI / 2.06
+    controls.minDistance = 8
+    controls.maxDistance = 150
     controls.target.copy(sceneRefs.current.camLook)
 
-    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.9))
-    const dir = new THREE.DirectionalLight(0xffffff, 1.1)
-    dir.position.set(35, 55, 30)
-    dir.castShadow = true
-    scene.add(dir)
-
-    // Ground & roads
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(160, 130),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.95 })
-    )
-    ground.rotation.x = -Math.PI / 2
-    ground.receiveShadow = true
-    scene.add(ground)
-
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0x334155 })
-    const rNS = new THREE.Mesh(new THREE.BoxGeometry(6, 0.06, 95), roadMat)
-    rNS.position.set(0, 0.03, 2)
-    const rEW = new THREE.Mesh(new THREE.BoxGeometry(105, 0.06, 6), roadMat)
-    rEW.position.set(0, 0.03, 2)
-    scene.add(rNS, rEW, sceneRefs.current.flowGroup)
+    const envRig = buildCampusEnvironment(scene)
+    scene.add(sceneRefs.current.flowGroup)
 
     const raycaster = new THREE.Raycaster()
     const pointer = new THREE.Vector2()
@@ -154,7 +155,63 @@ export default function DigitalCampusTwin3D() {
       }
     }
 
+    let lastMove = 0
+    const onPointerMove = (ev: PointerEvent) => {
+      const now = performance.now()
+      if (now - lastMove < 60) return
+      lastMove = now
+      const rect = renderer.domElement.getBoundingClientRect()
+      pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1
+      pointer.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1
+      raycaster.setFromCamera(pointer, camera)
+      const hits = raycaster.intersectObjects(scene.children, true)
+      const curH = hierarchyRef.current
+      if (!curH) return
+
+      for (const hit of hits) {
+        const ud = hit.object.userData
+        if (!ud?.type) continue
+        if (ud.type === 'appliance') {
+          const b = curH.buildings?.find((x: any) => x.id === ud.buildingId)
+          const rm = b?.floors?.flatMap((f: any) => f.rooms)?.find((r: any) => r.id === ud.roomId)
+          const app = rm?.appliances?.find((a: any) => a.id === ud.id)
+          if (app) {
+            setHoverInfo({
+              x: ev.clientX - rect.left + 12,
+              y: ev.clientY - rect.top + 12,
+              title: app.name,
+              lines: [
+                `Room: ${rm?.name ?? ud.roomId}`,
+                `Status: ${app.operating_state}`,
+                `Power: ${app.actual_power_kw} kW (Rated ${app.rated_power_kw} kW)`,
+              ],
+            })
+            return
+          }
+        }
+        if (ud.type === 'building') {
+          const b = curH.buildings?.find((x: any) => x.id === ud.id)
+          if (b) {
+            const bAlerts = (curH.alerts || []).filter((a: any) => a.building_id === b.id).length
+            setHoverInfo({
+              x: ev.clientX - rect.left + 12,
+              y: ev.clientY - rect.top + 12,
+              title: b.name,
+              lines: [
+                `Aggregate Power: ${b.aggregate_power_kw} kW`,
+                `Solar: ${b.solar_power_kw} kW`,
+                `Active Alerts: ${bAlerts}`,
+              ],
+            })
+            return
+          }
+        }
+      }
+      setHoverInfo(null)
+    }
+
     renderer.domElement.addEventListener('pointerdown', onPointerDown)
+    renderer.domElement.addEventListener('pointermove', onPointerMove)
 
     const onResize = () => {
       const nw = el.clientWidth || 800
@@ -169,10 +226,15 @@ export default function DigitalCampusTwin3D() {
     sceneRefs.current.camera = camera
     sceneRefs.current.renderer = renderer
     sceneRefs.current.controls = controls
+    sceneRefs.current.envRig = envRig
 
     let rafId = 0
+    const clock = new THREE.Clock()
     const animate = () => {
       rafId = requestAnimationFrame(animate)
+      const dt = Math.min(clock.getDelta(), 0.05)
+      const elapsed = clock.elapsedTime
+
       if (sceneRefs.current.animating) {
         camera.position.lerp(sceneRefs.current.camPos, 0.08)
         controls.target.lerp(sceneRefs.current.camLook, 0.08)
@@ -180,6 +242,30 @@ export default function DigitalCampusTwin3D() {
           sceneRefs.current.animating = false
         }
       }
+
+      // Spin ON ceiling fans
+      sceneRefs.current.appMeshes.forEach((aObj: any) => {
+        if (aObj.visual?.spinGroup && aObj.data?.operating_state === 'ON') {
+          aObj.visual.spinGroup.rotation.y += dt * 7.5
+        }
+      })
+
+      // Subtle waste-mode pulsing on alerted buildings
+      if (visualModeRef.current === 'waste' && hierarchyRef.current) {
+        const pulse = 0.35 + 0.35 * Math.sin(elapsed * 4.5)
+        sceneRefs.current.buildingGroups.forEach((bObj: any, bid: string) => {
+          const hasAlert = (hierarchyRef.current.alerts || []).some((a: any) => a.building_id === bid)
+          bObj.shellRefs.mainWallMat.emissive.setHex(hasAlert ? 0xef4444 : 0x000000)
+          bObj.shellRefs.mainWallMat.emissiveIntensity = hasAlert ? pulse : 0.0
+        })
+      }
+
+      // Animate energy flow particles
+      sceneRefs.current.flowParticles.forEach((p) => {
+        p.t = (p.t + dt * p.speed) % 1
+        p.mesh.position.lerpVectors(p.start, p.end, p.t)
+      })
+
       controls.update()
       renderer.render(scene, camera)
     }
@@ -189,10 +275,28 @@ export default function DigitalCampusTwin3D() {
       cancelAnimationFrame(rafId)
       window.removeEventListener('resize', onResize)
       renderer.domElement.removeEventListener('pointerdown', onPointerDown)
+      renderer.domElement.removeEventListener('pointermove', onPointerMove)
+      scene.traverse((obj: any) => {
+        if (obj.geometry) obj.geometry.dispose()
+        if (obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach((m: any) => m.dispose())
+          else obj.material.dispose()
+        }
+      })
       renderer.dispose()
       if (renderer.domElement.parentNode === el) el.removeChild(renderer.domElement)
     }
   }, [])
+
+  // Day / Night environment update
+  useEffect(() => {
+    const { scene, envRig, buildingGroups } = sceneRefs.current
+    if (!scene || !envRig) return
+    envRig.applyDayNight(isNight, scene)
+    buildingGroups.forEach((bObj: any) => {
+      bObj.shellRefs.glassMat.emissiveIntensity = isNight ? 0.45 : 0.08
+    })
+  }, [isNight])
 
   // Build / update 3D meshes from hierarchy
   useEffect(() => {
@@ -200,26 +304,13 @@ export default function DigitalCampusTwin3D() {
     if (!scene || !hierarchy) return
 
     if (buildingGroups.size === 0) {
-      const box1 = new THREE.BoxGeometry(1, 1, 1)
       hierarchy.buildings.forEach((b: any) => {
         const bGroup = new THREE.Group()
         bGroup.position.set(b.world_x, 0, b.world_z)
         const totalH = b.floors.reduce((s: number, f: any) => s + f.height_m, 0) + 0.4
 
-        const shell = new THREE.Mesh(
-          new THREE.BoxGeometry(b.width, totalH, b.depth),
-          new THREE.MeshStandardMaterial({ color: 0x1e293b, transparent: true, opacity: 0.92 })
-        )
-        shell.position.y = totalH / 2
-        shell.userData = { type: 'building', id: b.id }
-        bGroup.add(shell)
-
-        const roof = new THREE.Mesh(
-          new THREE.BoxGeometry(b.width + 0.4, 0.35, b.depth + 0.4),
-          new THREE.MeshStandardMaterial({ color: 0x334155 })
-        )
-        roof.position.y = totalH + 0.18
-        bGroup.add(roof)
+        const shellRefs = buildArchitecturalShell(b, totalH)
+        bGroup.add(shellRefs.shellGroup, shellRefs.roofGroup)
 
         const interior = new THREE.Group()
         interior.visible = false
@@ -247,15 +338,12 @@ export default function DigitalCampusTwin3D() {
             rm.appliances.forEach((app: any, idx: number) => {
               const ox = -rm.width * 0.28 + (idx % 3) * (rm.width * 0.26)
               const oz = idx < 3 ? -rm.depth * 0.2 : rm.depth * 0.2
-              const mesh = new THREE.Mesh(
-                box1,
-                new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x000000 })
-              )
-              mesh.scale.set(0.9, app.category === 'ac_system' ? 0.45 : 0.7, 0.6)
-              mesh.position.set(ox, app.category === 'ac_system' || app.category === 'lighting' ? 2.2 : 0.6, oz)
-              mesh.userData = { type: 'appliance', id: app.id, buildingId: b.id, floorId: fl.id, roomId: rm.id }
-              rGroup.add(mesh)
-              appMeshes.set(app.id, { mesh, data: app })
+              const ud = { type: 'appliance', id: app.id, buildingId: b.id, floorId: fl.id, roomId: rm.id }
+              const visual = buildDetailedAppliance(app, ud)
+              const py = app.category === 'ac_system' || app.category === 'lighting' || String(app.name).toLowerCase().includes('fan') || String(app.name).toLowerCase().includes('projector') ? 2.25 : 0.65
+              visual.group.position.set(ox, py, oz)
+              rGroup.add(visual.group)
+              appMeshes.set(app.id, { visual, data: app })
             })
 
             fGroup.add(rGroup)
@@ -267,11 +355,10 @@ export default function DigitalCampusTwin3D() {
 
         bGroup.add(interior)
         scene.add(bGroup)
-        buildingGroups.set(b.id, { group: bGroup, shell, roof, interior, floorGroups, data: b })
+        buildingGroups.set(b.id, { group: bGroup, shellRefs, interior, floorGroups, data: b })
       })
     }
 
-    // Sync visibility & colors
     const heatColor = (kw: number, ref: number) => {
       const r = Math.min(Math.max(kw / ref, 0), 1)
       if (r < 0.25) return 0x22c55e
@@ -281,30 +368,53 @@ export default function DigitalCampusTwin3D() {
     }
 
     while (flowGroup.children.length > 0) flowGroup.remove(flowGroup.children[0])
+    sceneRefs.current.flowParticles = []
 
     if (visualMode === 'flow') {
-      const hub = new THREE.Vector3(0, 0.8, 2)
+      const hub = new THREE.Vector3(0, 1.0, 2)
       const hubMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(1.1, 16, 16),
+        new THREE.SphereGeometry(1.2, 16, 16),
         new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
       )
       hubMesh.position.copy(hub)
       flowGroup.add(hubMesh)
 
       hierarchy.buildings.forEach((b: any) => {
-        const target = new THREE.Vector3(b.world_x, 1.5, b.world_z)
+        const target = new THREE.Vector3(b.world_x, 1.6, b.world_z)
         const dist = hub.distanceTo(target)
         const solarRatio = b.aggregate_power_kw > 0 ? b.solar_power_kw / b.aggregate_power_kw : 0
         const color = solarRatio >= 0.5 ? 0xfbbf24 : 0x38bdf8
-        const radius = Math.min(0.45, Math.max(0.12, (b.aggregate_power_kw || 1) / 35))
+        const radius = Math.min(0.4, Math.max(0.1, (b.aggregate_power_kw || 1) / 38))
         const cyl = new THREE.Mesh(
           new THREE.CylinderGeometry(radius, radius, dist, 10),
-          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 })
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.38 })
         )
         cyl.position.copy(hub).lerp(target, 0.5)
         cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), target.clone().sub(hub).normalize())
         flowGroup.add(cyl)
+
+        for (let k = 0; k < 3; k++) {
+          const pMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(0.45, 10, 10),
+            new THREE.MeshBasicMaterial({ color })
+          )
+          flowGroup.add(pMesh)
+          sceneRefs.current.flowParticles.push({
+            mesh: pMesh,
+            start: hub.clone(),
+            end: target.clone(),
+            t: k / 3,
+            speed: 0.35 + Math.min(b.aggregate_power_kw / 30, 0.5),
+          })
+        }
       })
+    }
+
+    const baseWallColors: Record<string, number> = {
+      academic_block: 0xe2d5c3,
+      computer_lab: 0x334155,
+      library: 0xcbd5e1,
+      hostel: 0xd97757,
     }
 
     hierarchy.buildings.forEach((b: any) => {
@@ -312,8 +422,8 @@ export default function DigitalCampusTwin3D() {
       if (!bObj) return
       bObj.data = b
       const isEntered = selectedBuildingId === b.id
-      bObj.shell.visible = !isEntered
-      bObj.roof.visible = !isEntered
+      bObj.shellRefs.shellGroup.visible = !isEntered
+      bObj.shellRefs.roofGroup.visible = !isEntered
       bObj.interior.visible = isEntered
 
       if (isEntered) {
@@ -322,22 +432,30 @@ export default function DigitalCampusTwin3D() {
         })
       }
 
-      if (visualMode === 'heatmap') bObj.shell.material.color.setHex(heatColor(b.aggregate_power_kw, 9.0))
-      else if (visualMode === 'status') {
-        bObj.shell.material.color.setHex(b.appliances_on > 0 ? 0x059669 : 0x334155)
+      const wallMat = bObj.shellRefs.mainWallMat
+      if (visualMode === 'heatmap') {
+        wallMat.color.setHex(heatColor(b.aggregate_power_kw, 15.0))
+        wallMat.emissive.setHex(0x000000)
+      } else if (visualMode === 'status') {
+        wallMat.color.setHex(b.appliances_on > 0 ? 0x10b981 : 0x475569)
+        wallMat.emissive.setHex(0x000000)
       } else if (visualMode === 'waste') {
         const hasAlert = (hierarchy.alerts || []).some((a: any) => a.building_id === b.id)
-        bObj.shell.material.color.setHex(hasAlert ? 0xef4444 : 0x1e293b)
+        wallMat.color.setHex(hasAlert ? 0xef4444 : 0x1e293b)
       } else if (visualMode === 'flow') {
         const solarRatio = b.aggregate_power_kw > 0 ? b.solar_power_kw / b.aggregate_power_kw : 0
-        bObj.shell.material.color.setHex(solarRatio >= 0.5 ? 0xd97706 : 0x0284c7)
-      } else bObj.shell.material.color.setHex(0x1e293b)
+        wallMat.color.setHex(solarRatio >= 0.5 ? 0xd97706 : 0x0284c7)
+        wallMat.emissive.setHex(0x000000)
+      } else {
+        wallMat.color.setHex(baseWallColors[b.id] ?? 0xe2d5c3)
+        wallMat.emissive.setHex(0x000000)
+      }
 
       b.floors.forEach((fl: any) => {
         fl.rooms.forEach((rm: any) => {
           const rObj = roomMeshes.get(rm.id)
           if (rObj) {
-            if (visualMode === 'heatmap') rObj.floorMesh.material.color.setHex(heatColor(rm.total_power_kw, 3.0))
+            if (visualMode === 'heatmap') rObj.floorMesh.material.color.setHex(heatColor(rm.total_power_kw, 3.5))
             else if (visualMode === 'status') rObj.floorMesh.material.color.setHex(rm.total_power_kw > 0.05 ? 0x059669 : 0x334155)
             else if (visualMode === 'waste' && rm.alert) rObj.floorMesh.material.color.setHex(0xdc2626)
             else if (rm.id === selectedRoomId) rObj.floorMesh.material.color.setHex(0x0284c7)
@@ -346,37 +464,50 @@ export default function DigitalCampusTwin3D() {
           rm.appliances.forEach((app: any) => {
             const aObj = appMeshes.get(app.id)
             if (aObj) {
+              aObj.data = app
               const isOn = app.operating_state === 'ON'
               let col = isOn ? 0x22c55e : 0x64748b
               if (visualMode === 'waste' && app.alert) col = 0xef4444
-              else if (visualMode === 'heatmap') col = isOn ? heatColor(app.actual_power_kw, 2.0) : 0x334155
-              aObj.mesh.material.color.setHex(col)
-              aObj.mesh.material.emissive.setHex(isOn || app.alert ? col : 0x000000)
-              aObj.mesh.material.emissiveIntensity = isOn || app.alert ? 0.5 : 0.0
+              else if (visualMode === 'status' && app.alert) col = app.alert.severity === 'critical' ? 0xef4444 : 0xf97316
+              else if (visualMode === 'heatmap') col = isOn ? heatColor(app.actual_power_kw, 2.5) : 0x334155
+              aObj.visual.primaryMat.color.setHex(col)
+              aObj.visual.primaryMat.emissive.setHex(isOn || app.alert ? col : 0x000000)
+              aObj.visual.primaryMat.emissiveIntensity = isOn || app.alert ? 0.35 : 0.0
+              if (aObj.visual.glowMat) {
+                aObj.visual.glowMat.emissiveIntensity = isOn ? (isNight ? 1.5 : 0.7) : 0.0
+              }
             }
           })
         })
       })
     })
-  }, [hierarchy, visualMode, selectedBuildingId, selectedFloorId, selectedRoomId])
+  }, [hierarchy, visualMode, selectedBuildingId, selectedFloorId, selectedRoomId, isNight])
 
   // Camera focus updates
   useEffect(() => {
     if (!hierarchy || !selectedBuildingId) return
     const b = hierarchy.buildings.find((x: any) => x.id === selectedBuildingId)
     if (!b) return
-    sceneRefs.current.camPos.set(b.world_x, 22, b.world_z + 24)
+    sceneRefs.current.camPos.set(b.world_x, 22, b.world_z + 25)
     sceneRefs.current.camLook.set(b.world_x, 2.5, b.world_z)
     sceneRefs.current.animating = true
   }, [selectedBuildingId])
 
-  const resetCamera = () => {
-    setSelectedBuildingId(null)
-    setSelectedFloorId('all')
-    setSelectedRoomId(null)
-    setSelectedAppId(null)
-    sceneRefs.current.camPos.set(0, 42, 62)
-    sceneRefs.current.camLook.set(0, 0, 2)
+  const setCameraPreset = (preset: 'overview' | 'top' | 'cinematic') => {
+    if (preset === 'overview') {
+      setSelectedBuildingId(null)
+      setSelectedFloorId('all')
+      setSelectedRoomId(null)
+      setSelectedAppId(null)
+      sceneRefs.current.camPos.set(0, 48, 74)
+      sceneRefs.current.camLook.set(0, 1, 2)
+    } else if (preset === 'top') {
+      sceneRefs.current.camPos.set(0, 105, 4)
+      sceneRefs.current.camLook.set(0, 0, 2)
+    } else {
+      sceneRefs.current.camPos.set(58, 30, 58)
+      sceneRefs.current.camLook.set(0, 2, 0)
+    }
     sceneRefs.current.animating = true
   }
 
@@ -418,12 +549,24 @@ export default function DigitalCampusTwin3D() {
   return (
     <div className="space-y-3">
       {error && <div className="rounded-lg border border-rose-700 bg-rose-950/60 p-3 text-xs text-rose-200">{error}</div>}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/70 p-2.5 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <button onClick={resetCamera} className="rounded bg-slate-800 px-2.5 py-1 text-sky-300 hover:bg-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/75 p-2.5 text-xs backdrop-blur">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button onClick={() => setCameraPreset('overview')} className="rounded bg-slate-800 px-2.5 py-1 text-sky-300 hover:bg-slate-700">
             Campus Overview
           </button>
-          <span className="text-slate-400">
+          <button onClick={() => setCameraPreset('top')} className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700">
+            Top-Down
+          </button>
+          <button onClick={() => setCameraPreset('cinematic')} className="rounded bg-slate-800 px-2 py-1 text-slate-300 hover:bg-slate-700">
+            Cinematic
+          </button>
+          <button
+            onClick={() => setIsNight((v) => !v)}
+            className={`rounded px-2.5 py-1 font-medium ${isNight ? 'bg-indigo-600 text-white' : 'bg-amber-500/20 text-amber-300'}`}
+          >
+            {isNight ? 'Night Mode' : 'Day Mode'}
+          </button>
+          <span className="ml-1 text-slate-400">
             Campus {selectedBuilding ? `> ${selectedBuilding.name}` : ''} {selectedRoom ? `> ${selectedRoom.name}` : ''} {selectedApp ? `> ${selectedApp.name}` : ''}
           </span>
         </div>
@@ -499,9 +642,43 @@ export default function DigitalCampusTwin3D() {
           ) : (
             <div ref={containerRef} className="h-[560px] w-full overflow-hidden rounded-xl border border-slate-800 bg-slate-950" />
           )}
+
+          {hoverInfo && (
+            <div
+              className="pointer-events-none absolute z-20 rounded-lg border border-slate-700/80 bg-slate-950/90 px-3 py-2 text-xs shadow-xl backdrop-blur"
+              style={{ left: Math.min(hoverInfo.x, 520), top: Math.min(hoverInfo.y, 440) }}
+            >
+              <div className="font-semibold text-white">{hoverInfo.title}</div>
+              {hoverInfo.lines.map((ln, idx) => (
+                <div key={idx} className="text-slate-300">{ln}</div>
+              ))}
+            </div>
+          )}
+
+          {visualMode === 'heatmap' && (
+            <div className="pointer-events-none absolute bottom-3 left-3 rounded-lg border border-slate-700/80 bg-slate-950/85 px-3 py-2 text-[11px] backdrop-blur">
+              <div className="mb-1 font-semibold text-slate-200">Energy Heatmap</div>
+              <div className="flex items-center gap-2">
+                <span className="text-emerald-400">● Low</span>
+                <span className="text-yellow-400">● Moderate</span>
+                <span className="text-orange-400">● High</span>
+                <span className="text-rose-400">● Peak</span>
+              </div>
+            </div>
+          )}
+
+          {visualMode === 'flow' && (
+            <div className="pointer-events-none absolute bottom-3 left-3 rounded-lg border border-slate-700/80 bg-slate-950/85 px-3 py-2 text-[11px] backdrop-blur">
+              <div className="mb-1 font-semibold text-slate-200">Energy Flow</div>
+              <div className="flex items-center gap-3">
+                <span className="text-amber-300">● Solar-Dominant (&ge;50%)</span>
+                <span className="text-sky-300">● Grid Import</span>
+              </div>
+            </div>
+          )}
         </div>
 
-        <aside className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-xs lg:col-span-4 xl:col-span-3">
+        <aside className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/75 p-3 text-xs backdrop-blur lg:col-span-4 xl:col-span-3">
           <div className="flex gap-1 rounded-lg bg-slate-950 p-1">
             <button
               onClick={() => setDataMode('ground_truth')}
@@ -619,17 +796,37 @@ export default function DigitalCampusTwin3D() {
             <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950 p-3">
               <div className="font-bold text-white">{selectedBuilding.name}</div>
               <div>Aggregate: {selectedBuilding.aggregate_power_kw} kW | Solar: {selectedBuilding.solar_power_kw} kW</div>
-              <div className="space-y-1 pt-1">
-                {selectedBuilding.floors.flatMap((fl: any) => fl.rooms).map((rm: any) => (
+              <div className="flex flex-wrap gap-1 pt-1">
+                <button
+                  onClick={() => setSelectedFloorId('all')}
+                  className={`rounded px-2 py-0.5 text-[11px] ${selectedFloorId === 'all' ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-300'}`}
+                >
+                  All Floors
+                </button>
+                {(selectedBuilding.floors || []).map((fl: any) => (
                   <button
-                    key={rm.id}
-                    onClick={() => setSelectedRoomId(rm.id)}
-                    className="flex w-full justify-between rounded bg-slate-900 px-2 py-1 text-left hover:bg-slate-800"
+                    key={fl.id}
+                    onClick={() => setSelectedFloorId(fl.id)}
+                    className={`rounded px-2 py-0.5 text-[11px] ${selectedFloorId === fl.id ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-300'}`}
                   >
-                    <span>{rm.name}</span>
-                    <span className="text-emerald-400">{rm.total_power_kw} kW</span>
+                    {fl.floor_number === 0 ? 'GF' : `${fl.floor_number}F`}
                   </button>
                 ))}
+              </div>
+              <div className="space-y-1 pt-1">
+                {selectedBuilding.floors
+                  .filter((fl: any) => selectedFloorId === 'all' || selectedFloorId === fl.id)
+                  .flatMap((fl: any) => fl.rooms)
+                  .map((rm: any) => (
+                    <button
+                      key={rm.id}
+                      onClick={() => setSelectedRoomId(rm.id)}
+                      className="flex w-full justify-between rounded bg-slate-900 px-2 py-1 text-left hover:bg-slate-800"
+                    >
+                      <span>{rm.name}</span>
+                      <span className="text-emerald-400">{rm.total_power_kw} kW</span>
+                    </button>
+                  ))}
               </div>
             </div>
           ) : (
