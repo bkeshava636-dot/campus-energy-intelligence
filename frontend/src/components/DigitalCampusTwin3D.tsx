@@ -282,6 +282,31 @@ export default function DigitalCampusTwin3D() {
 
     while (flowGroup.children.length > 0) flowGroup.remove(flowGroup.children[0])
 
+    if (visualMode === 'flow') {
+      const hub = new THREE.Vector3(0, 0.8, 2)
+      const hubMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(1.1, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+      )
+      hubMesh.position.copy(hub)
+      flowGroup.add(hubMesh)
+
+      hierarchy.buildings.forEach((b: any) => {
+        const target = new THREE.Vector3(b.world_x, 1.5, b.world_z)
+        const dist = hub.distanceTo(target)
+        const solarRatio = b.aggregate_power_kw > 0 ? b.solar_power_kw / b.aggregate_power_kw : 0
+        const color = solarRatio >= 0.5 ? 0xfbbf24 : 0x38bdf8
+        const radius = Math.min(0.45, Math.max(0.12, (b.aggregate_power_kw || 1) / 35))
+        const cyl = new THREE.Mesh(
+          new THREE.CylinderGeometry(radius, radius, dist, 10),
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 })
+        )
+        cyl.position.copy(hub).lerp(target, 0.5)
+        cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), target.clone().sub(hub).normalize())
+        flowGroup.add(cyl)
+      })
+    }
+
     hierarchy.buildings.forEach((b: any) => {
       const bObj = buildingGroups.get(b.id)
       if (!bObj) return
@@ -298,9 +323,14 @@ export default function DigitalCampusTwin3D() {
       }
 
       if (visualMode === 'heatmap') bObj.shell.material.color.setHex(heatColor(b.aggregate_power_kw, 9.0))
-      else if (visualMode === 'waste') {
+      else if (visualMode === 'status') {
+        bObj.shell.material.color.setHex(b.appliances_on > 0 ? 0x059669 : 0x334155)
+      } else if (visualMode === 'waste') {
         const hasAlert = (hierarchy.alerts || []).some((a: any) => a.building_id === b.id)
         bObj.shell.material.color.setHex(hasAlert ? 0xef4444 : 0x1e293b)
+      } else if (visualMode === 'flow') {
+        const solarRatio = b.aggregate_power_kw > 0 ? b.solar_power_kw / b.aggregate_power_kw : 0
+        bObj.shell.material.color.setHex(solarRatio >= 0.5 ? 0xd97706 : 0x0284c7)
       } else bObj.shell.material.color.setHex(0x1e293b)
 
       b.floors.forEach((fl: any) => {
@@ -308,6 +338,7 @@ export default function DigitalCampusTwin3D() {
           const rObj = roomMeshes.get(rm.id)
           if (rObj) {
             if (visualMode === 'heatmap') rObj.floorMesh.material.color.setHex(heatColor(rm.total_power_kw, 3.0))
+            else if (visualMode === 'status') rObj.floorMesh.material.color.setHex(rm.total_power_kw > 0.05 ? 0x059669 : 0x334155)
             else if (visualMode === 'waste' && rm.alert) rObj.floorMesh.material.color.setHex(0xdc2626)
             else if (rm.id === selectedRoomId) rObj.floorMesh.material.color.setHex(0x0284c7)
             else rObj.floorMesh.material.color.setHex(0x475569)
@@ -421,6 +452,41 @@ export default function DigitalCampusTwin3D() {
               {m}
             </button>
           ))}
+          {visualMode === 'waste' && (
+            <>
+              <button
+                onClick={async () => {
+                  try {
+                    const updated = await api.injectTwinScenario({
+                      scenario_type: 'ac_after_hours',
+                      building_id: selectedBuildingId || 'academic_block',
+                      duration_minutes: 120,
+                      intensity: 1.4,
+                    })
+                    setHierarchy(updated)
+                  } catch (e: any) {
+                    setError(e?.message || 'Failed to inject waste scenario')
+                  }
+                }}
+                className="rounded bg-rose-600 px-2.5 py-1 text-white hover:bg-rose-500"
+              >
+                + Simulate Waste
+              </button>
+              <button
+                onClick={async () => {
+                  try {
+                    await api.clearTwinScenarios()
+                    await refreshHierarchy()
+                  } catch (e: any) {
+                    setError(e?.message || 'Failed to clear scenarios')
+                  }
+                }}
+                className="rounded bg-slate-700 px-2.5 py-1 text-slate-200 hover:bg-slate-600"
+              >
+                Clear Alerts
+              </button>
+            </>
+          )}
         </div>
       </div>
 
