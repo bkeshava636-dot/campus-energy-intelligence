@@ -67,7 +67,7 @@ export function LiveDemoPanel({ onExitDemo, autoStart = false }: LiveDemoPanelPr
   return (
     <div className="space-y-6">
       {/* Header & Controls */}
-      <div className="rounded-2xl border border-emerald-500/30 bg-[#1B2336]/90 p-5 shadow-lg backdrop-blur-md">
+      <div className="rounded-2xl border border-emerald-500/30 bg-[#131A26] p-5 shadow-lg ">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="urja-label font-mono uppercase tracking-wider text-emerald-400">
@@ -167,7 +167,7 @@ export function LiveDemoPanel({ onExitDemo, autoStart = false }: LiveDemoPanelPr
       {/* Step Sequence + Live Step Output */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Step Timeline */}
-        <div className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-4 shadow-lg">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-4 shadow-lg">
           <h3 className="urja-card-title mb-3 text-white">9-Step Demo Sequence</h3>
           <ol className="space-y-2">
             {steps.map((s) => {
@@ -180,7 +180,7 @@ export function LiveDemoPanel({ onExitDemo, autoStart = false }: LiveDemoPanelPr
                     active
                       ? 'border-emerald-400/50 bg-emerald-500/15 text-white'
                       : done
-                        ? 'border-white/10 bg-slate-900/60 text-emerald-300'
+                        ? 'border-white/[0.08] bg-slate-900/60 text-emerald-300'
                         : 'border-white/5 bg-slate-900/30 text-slate-400'
                   }`}
                 >
@@ -198,31 +198,31 @@ export function LiveDemoPanel({ onExitDemo, autoStart = false }: LiveDemoPanelPr
         {/* Active Step Output */}
         <div className="space-y-4 lg:col-span-2">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-white/10 bg-[#1B2336]/80 p-3">
+            <div className="rounded-xl border border-white/[0.08] bg-[#131A26] p-3">
               <p className="urja-label text-slate-400">Current Building</p>
               <p className="mt-1 font-mono text-sm font-semibold text-white">
                 {demo?.current_step_info?.building ?? '—'}
               </p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-[#1B2336]/80 p-3">
+            <div className="rounded-xl border border-white/[0.08] bg-[#131A26] p-3">
               <p className="urja-label text-slate-400">Events Generated</p>
               <p className="mt-1 font-mono text-lg font-bold text-sky-300">
                 {demo?.events_generated?.length ?? 0}
               </p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-[#1B2336]/80 p-3">
+            <div className="rounded-xl border border-white/[0.08] bg-[#131A26] p-3">
               <p className="urja-label text-slate-400">Alerts Generated</p>
               <p className="mt-1 font-mono text-lg font-bold text-rose-300">
                 {demo?.alerts_generated?.length ?? 0}
               </p>
             </div>
-            <div className="rounded-xl border border-white/10 bg-[#1B2336]/80 p-3">
+            <div className="rounded-xl border border-white/[0.08] bg-[#131A26] p-3">
               <p className="urja-label text-slate-400">Data Isolation</p>
               <p className="mt-1 font-mono text-sm font-semibold text-emerald-300">is_demo = true</p>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-lg">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg">
             <h3 className="urja-card-title text-white">
               {demo?.current_step_info
                 ? `Step ${demo.current_step_info.step}: ${demo.current_step_info.title}`

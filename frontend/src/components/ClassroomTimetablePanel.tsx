@@ -102,7 +102,7 @@ export function ClassroomTimetablePanel() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-lg backdrop-blur-md">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg ">
         <div className="flex items-center gap-3">
           <div className="rounded-xl bg-emerald-500/15 p-2.5 text-emerald-400 ring-1 ring-emerald-500/30">
             <CalendarClock className="h-5 w-5" />
@@ -149,7 +149,7 @@ export function ClassroomTimetablePanel() {
               className={`rounded-full border px-5 py-3 text-left transition ${
                 active
                   ? 'border-emerald-400/60 bg-gradient-to-r from-emerald-500/25 to-sky-500/15 shadow-md'
-                  : 'border-white/15 bg-[#1B2336]/80 hover:border-white/30'
+                  : 'border-white/15 bg-[#131A26] hover:border-white/30'
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -168,7 +168,7 @@ export function ClassroomTimetablePanel() {
 
       {/* Editable Timetable Table */}
       {activeClassroom && (
-        <div className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-lg backdrop-blur-md">
+        <div className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg ">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="urja-card-title text-white">
@@ -182,7 +182,7 @@ export function ClassroomTimetablePanel() {
 
           <div className="overflow-x-auto">
             <table className="w-full text-left">
-              <thead className="border-b border-white/10 text-slate-400">
+              <thead className="border-b border-white/[0.08] text-slate-400">
                 <tr>
                   <th className="py-2.5 pr-4">Period</th>
                   <th className="py-2.5 pr-4">Time (IST)</th>
@@ -258,14 +258,14 @@ export function ClassroomTimetablePanel() {
       )}
 
       {/* Configurable Persistence Thresholds */}
-      <div className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-lg backdrop-blur-md">
+      <div className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg ">
         <div className="mb-3 flex items-center gap-2">
           <Sliders className="h-4 w-4 text-sky-400" />
           <h3 className="urja-card-title text-white">Persistence Grace Thresholds (Minutes)</h3>
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {Object.entries(graceRules).map(([cat, mins]) => (
-            <label key={cat} className="rounded-xl border border-white/10 bg-slate-900/60 p-3">
+            <label key={cat} className="rounded-xl border border-white/[0.08] bg-slate-900/60 p-3">
               <span className="urja-label block font-mono uppercase text-slate-400">{cat.replace('_', ' ')}</span>
               <div className="mt-1.5 flex items-center gap-2">
                 <Clock className="h-4 w-4 text-sky-400" />
@@ -285,14 +285,14 @@ export function ClassroomTimetablePanel() {
       </div>
 
       {/* Timetable Waste Alerts */}
-      <div className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-lg backdrop-blur-md">
+      <div className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg ">
         <h3 className="urja-card-title mb-3 text-white">Timetable-Aware Energy Waste Alerts ({alerts.length})</h3>
         {alerts.length ? (
           <div className="space-y-3">
             {alerts.map((a) => (
               <div
                 key={a.id}
-                className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-white/10 bg-slate-900/60 p-4"
+                className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-white/[0.08] bg-slate-900/60 p-4"
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">

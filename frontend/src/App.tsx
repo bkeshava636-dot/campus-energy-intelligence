@@ -158,17 +158,17 @@ export default function App() {
   const combedNilmExp = experiments.find((e) => e?.experiment_type === 'nilm' && String(e?.dataset_name || '').includes('COMBED'))
 
   return (
-    <div className="min-h-screen bg-[#0B1120] text-slate-100 selection:bg-emerald-500/30 lg:flex">
+    <div className="min-h-screen bg-[#090D16] text-slate-200 selection:bg-slate-600/40 lg:flex">
       {/* Left Operations Sidebar (Desktop) */}
-      <aside className="hidden border-r border-white/10 bg-[#0F172A]/95 lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between">
+      <aside className="hidden border-r border-white/[0.08] bg-[#0D121C] lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between">
         <div>
-          <div className="flex items-center gap-3 border-b border-white/10 px-5 py-4">
-            <div className="rounded-xl bg-gradient-to-br from-emerald-500/25 to-sky-500/20 p-2.5 text-emerald-400 ring-1 ring-emerald-500/30">
-              <Zap className="h-5 w-5" />
+          <div className="flex items-center gap-3 border-b border-white/[0.08] px-5 py-4">
+            <div className="rounded-xl bg-white/[0.06] p-2.5 text-slate-200 ring-1 ring-white/10">
+              <Zap className="h-5 w-5 text-emerald-400" />
             </div>
             <div>
-              <h1 className="text-lg font-bold tracking-tight text-white">URJASETU</h1>
-              <p className="text-xs font-medium text-emerald-400">Smart Campus Energy</p>
+              <h1 className="text-lg font-semibold tracking-tight text-white">URJASETU</h1>
+              <p className="text-xs font-medium text-slate-400">Smart Campus Energy</p>
             </div>
           </div>
 
@@ -183,18 +183,18 @@ export default function App() {
                     setDemoAutoStart(false)
                     setTab(t.id)
                   }}
-                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-[14px] font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 ${
+                  className={`flex w-full items-center justify-between rounded-full px-3.5 py-2.5 text-left text-[14px] font-medium transition-all duration-150 ${
                     active
-                      ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30 shadow-sm'
-                      : 'text-slate-400 hover:bg-white/5 hover:text-slate-100'
+                      ? 'bg-white/[0.09] text-white ring-1 ring-white/15'
+                      : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <Icon className="h-4 w-4 shrink-0" />
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-emerald-400' : ''}`} />
                     <span>{t.label}</span>
                   </span>
                   {t.id === 'alerts' && pendingAlertsCount > 0 && (
-                    <span className="rounded-full bg-rose-500/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-rose-300 ring-1 ring-rose-500/30">
+                    <span className="rounded-full bg-rose-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-300 ring-1 ring-rose-500/25">
                       {pendingAlertsCount}
                     </span>
                   )}
@@ -204,16 +204,16 @@ export default function App() {
           </nav>
         </div>
 
-        <div className="m-3 rounded-xl border border-white/10 bg-[#1B2336]/75 p-3.5 text-xs backdrop-blur-md">
-          <div className="flex items-center justify-between text-[11px] text-slate-400">
+        <div className="m-3 rounded-xl border border-white/[0.08] bg-[#131A26] p-3.5 text-xs">
+          <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Data Source</span>
-            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
+            <span className="rounded-full border border-white/[0.08] bg-white/[0.05] px-2.5 py-0.5 font-mono text-[11px] font-medium text-slate-200">
               {sourceType.toUpperCase()}
             </span>
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
+          <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
             <span>Last Sync</span>
-            <span className="font-mono text-slate-200 tabular-nums">{lastUpdated}</span>
+            <span className="font-mono text-slate-300 tabular-nums">{lastUpdated}</span>
           </div>
         </div>
       </aside>
@@ -221,10 +221,10 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0F172A]/85 px-4 py-3 backdrop-blur-md sm:px-6">
+        <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0D121C]/90 px-4 py-3  sm:px-6">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="rounded-lg bg-emerald-500/15 p-2 text-emerald-400 lg:hidden">
+              <div className="rounded-lg bg-white/[0.06] p-2 text-emerald-400 lg:hidden">
                 <Zap className="h-5 w-5" />
               </div>
               <div>
@@ -240,27 +240,27 @@ export default function App() {
                 value={sourceType}
                 onChange={(e) => setSourceType(e.target.value as SourceType)}
                 aria-label="Data source"
-                className="rounded-full border border-white/20 bg-gradient-to-b from-[#232D45] to-[#172033] px-4 py-2 text-xs font-semibold text-slate-100 hover:border-emerald-400/50"
+                className="rounded-full border border-white/15 bg-[#1A2232] px-4 py-2 text-xs font-medium text-slate-200 hover:border-white/30"
               >
-                <option value="simulated" className="bg-slate-900">Source: Simulated</option>
-                <option value="combed" className="bg-slate-900">Source: COMBED</option>
-                <option value="real_hybrid" className="bg-slate-900">Source: Real / Hybrid</option>
+                <option value="simulated" className="bg-[#131A26]">Source: Simulated</option>
+                <option value="combed" className="bg-[#131A26]">Source: COMBED</option>
+                <option value="real_hybrid" className="bg-[#131A26]">Source: Real / Hybrid</option>
               </select>
 
               <select
                 value={selectedCode}
                 onChange={(e) => setSelectedCode(e.target.value)}
                 aria-label="Campus building"
-                className="rounded-full border border-white/20 bg-gradient-to-b from-[#232D45] to-[#172033] px-4 py-2 text-xs font-semibold text-slate-100 hover:border-emerald-400/50"
+                className="rounded-full border border-white/15 bg-[#1A2232] px-4 py-2 text-xs font-medium text-slate-200 hover:border-white/30"
               >
                 {buildings.length > 0 ? (
                   buildings.map((b) => (
-                    <option key={b.code} value={b.code} className="bg-slate-900">
+                    <option key={b.code} value={b.code} className="bg-[#131A26]">
                       {b.name}
                     </option>
                   ))
                 ) : (
-                  <option value="computer_lab" className="bg-slate-900">Computer Laboratory</option>
+                  <option value="computer_lab" className="bg-[#131A26]">Computer Laboratory</option>
                 )}
               </select>
 
@@ -268,9 +268,9 @@ export default function App() {
                 onClick={fetchBuildingAnalytics}
                 disabled={loading}
                 aria-label="Refresh analytics"
-                className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-gradient-to-b from-emerald-500/20 to-emerald-600/10 px-4 py-2 text-xs font-semibold text-emerald-200 hover:border-emerald-400/60 hover:text-white disabled:opacity-60"
+                className="flex items-center gap-1.5 rounded-full border border-white/15 bg-[#1A2232] px-4 py-2 text-xs font-medium text-slate-200 hover:border-white/30 hover:text-white disabled:opacity-60"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-emerald-400' : ''}`} />
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-slate-300' : ''}`} />
                 <span className="hidden sm:inline">Refresh</span>
               </button>
             </div>
@@ -301,7 +301,7 @@ export default function App() {
 
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
           {error && (
-            <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-3 text-xs text-rose-200 backdrop-blur-md">
+            <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-950/50 px-4 py-3 text-xs text-rose-200 ">
               <span>{error}</span>
               <button
                 onClick={() => setError(null)}
@@ -351,7 +351,7 @@ export default function App() {
                 />
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-lg backdrop-blur-md">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg ">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="text-sm font-semibold text-white">
@@ -391,7 +391,7 @@ export default function App() {
           )}
 
           {tab === 'appliances' && (
-            <div className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-lg backdrop-blur-md">
+            <div className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg ">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-white">
@@ -449,7 +449,7 @@ export default function App() {
                       accent="purple"
                     />
                   </div>
-                  <div className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-lg backdrop-blur-md">
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg ">
                     <h3 className="mb-4 text-sm font-semibold text-white">
                       Actual (Isolated Ground Truth) vs. NILM Predicted
                     </h3>
@@ -480,7 +480,7 @@ export default function App() {
                 alerts.map((a) => (
                   <div
                     key={a.id}
-                    className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-md backdrop-blur-md transition hover:border-white/20"
+                    className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-md  transition hover:border-white/20"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-4">
                       <div>
@@ -546,7 +546,7 @@ export default function App() {
                     <KpiCard title="LightGBM WAPE" value={`${forecast.metrics.lightgbm.wape_pct}%`} hint="Weighted Error" icon={Gauge} accent="emerald" />
                     <KpiCard title="Seasonal Naive WAPE" value={`${forecast.metrics.seasonal_naive.wape_pct}%`} hint="Baseline Comparison" icon={BarChart3} accent="amber" />
                   </div>
-                  <div className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-lg backdrop-blur-md">
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg ">
                     <h3 className="mb-4 text-sm font-semibold text-white">
                       Held-Out Test: Prediction vs. Actual
                     </h3>
@@ -575,7 +575,7 @@ export default function App() {
 
           {tab === 'optimisation' && (
             <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-lg backdrop-blur-md">
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg ">
                 <div>
                   <h3 className="text-base font-semibold text-white">Solar & Tariff-Aware Scheduling (OR-Tools)</h3>
                   <p className="text-xs text-slate-400">
@@ -633,7 +633,7 @@ export default function App() {
                       accent="sky"
                     />
                   </div>
-                  <div className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-lg backdrop-blur-md">
+                  <div className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg ">
                     <h3 className="mb-4 text-sm font-semibold text-white">Hourly Solar (pvlib) & Tariff Profile</h3>
                     <div className="h-72">
                       <ResponsiveContainer width="100%" height="100%">
@@ -672,7 +672,7 @@ export default function App() {
                 experiments
                   .filter((exp) => exp && (exp.dataset_name || exp.models))
                   .map((exp, idx) => (
-                  <div key={idx} className="space-y-4 rounded-2xl border border-white/10 bg-[#1B2336]/80 p-5 shadow-lg backdrop-blur-md">
+                  <div key={idx} className="space-y-4 rounded-2xl border border-white/[0.08] bg-[#131A26] p-5 shadow-lg ">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2">
@@ -695,7 +695,7 @@ export default function App() {
                     {exp.experiment_type === 'nilm' && (
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
-                          <thead className="border-b border-white/10 text-slate-400">
+                          <thead className="border-b border-white/[0.08] text-slate-400">
                             <tr>
                               <th className="py-2 pr-4">Model</th>
                               <th className="py-2 pr-4">Overall MAE (W)</th>
@@ -724,7 +724,7 @@ export default function App() {
                     {exp.experiment_type === 'forecasting' && (
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
-                          <thead className="border-b border-white/10 text-slate-400">
+                          <thead className="border-b border-white/[0.08] text-slate-400">
                             <tr>
                               <th className="py-2 pr-4">Model</th>
                               <th className="py-2 pr-4">MAE (kWh)</th>
@@ -756,7 +756,7 @@ export default function App() {
           {tab === 'twin' && (
             <Suspense
               fallback={
-                <div className="flex h-[560px] items-center justify-center rounded-2xl border border-white/10 bg-[#1B2336]/75 text-sm text-slate-300">
+                <div className="flex h-[560px] items-center justify-center rounded-2xl border border-white/[0.08] bg-[#131A26] text-sm text-slate-300">
                   <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" />
                   Loading 3D Digital Campus Twin...
                 </div>
@@ -785,13 +785,13 @@ function KpiCard({
   accent: 'emerald' | 'amber' | 'sky' | 'purple'
 }) {
   const accentMap = {
-    emerald: 'bg-emerald-500/15 text-emerald-400 ring-emerald-500/25',
-    amber: 'bg-amber-500/15 text-amber-400 ring-amber-500/25',
-    sky: 'bg-sky-500/15 text-sky-400 ring-sky-500/25',
-    purple: 'bg-purple-500/15 text-purple-400 ring-purple-500/25',
+    emerald: 'bg-white/[0.05] text-emerald-400 ring-white/10',
+    amber: 'bg-white/[0.05] text-amber-400 ring-white/10',
+    sky: 'bg-white/[0.05] text-sky-400 ring-white/10',
+    purple: 'bg-white/[0.05] text-violet-400 ring-white/10',
   }
   return (
-    <div className="rounded-2xl border border-white/10 bg-[#1B2336]/80 p-4 shadow-md backdrop-blur-md transition hover:border-white/20">
+    <div className="rounded-2xl border border-white/[0.08] bg-[#131A26] p-4 transition hover:border-white/15">
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="urja-label font-medium text-slate-400">{title}</p>
