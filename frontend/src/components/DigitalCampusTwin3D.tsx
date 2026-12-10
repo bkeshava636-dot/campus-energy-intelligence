@@ -480,6 +480,39 @@ export default function DigitalCampusTwin3D() {
               >
                 Toggle {selectedApp.operating_state === 'ON' ? 'OFF' : 'ON'} in Simulator
               </button>
+              <button
+                onClick={() => setSelectedAppId(null)}
+                className="w-full rounded bg-slate-800 py-1 text-slate-300 hover:bg-slate-700"
+              >
+                ← Back to Room Appliances
+              </button>
+            </div>
+          ) : selectedRoom ? (
+            <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950 p-3">
+              <div className="flex items-center justify-between">
+                <div className="font-bold text-white">{selectedRoom.name}</div>
+                <button
+                  onClick={() => setSelectedRoomId(null)}
+                  className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 hover:bg-slate-700"
+                >
+                  ← Rooms
+                </button>
+              </div>
+              <div className="text-slate-400">Room Total: {selectedRoom.total_power_kw} kW</div>
+              <div className="space-y-1 pt-1">
+                {(selectedRoom.appliances || []).map((app: any) => (
+                  <button
+                    key={app.id}
+                    onClick={() => setSelectedAppId(app.id)}
+                    className="flex w-full items-center justify-between rounded bg-slate-900 px-2 py-1.5 text-left hover:bg-slate-800"
+                  >
+                    <span className="text-slate-200">{app.name}</span>
+                    <span className={app.operating_state === 'ON' ? 'text-emerald-400' : 'text-slate-500'}>
+                      {app.rated_power_kw} kW ({app.operating_state})
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           ) : selectedBuilding ? (
             <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950 p-3">
