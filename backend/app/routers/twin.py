@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 import uuid
 import pandas as pd
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.twin_bridge import (
     TARGET_CATEGORIES,
@@ -21,6 +21,10 @@ router = APIRouter(prefix="/api/v1/twin", tags=["3D Digital Twin"])
 
 class ApplianceStateRequest(BaseModel):
     enabled: bool
+
+
+class AppliancePowerRequest(BaseModel):
+    rated_power_kw: float = Field(gt=0.0, le=100.0)
 
 
 class SimulatorControlRequest(BaseModel):
@@ -237,6 +241,24 @@ def toggle_appliance(appliance_id: str, req: ApplianceStateRequest) -> Dict[str,
                     end_timestamp=now + pd.Timedelta(hours=6),
                 )
             )
+        twin_runtime.last_state_change[appliance_id] = twin_runtime.sim.current_time.isoformat()
+        twin_runtime.sim.advance_time(1)
+    sync_twin_to_db()
+    return get_twin_hierarchy()
+
+
+@router.patch("/appliances/{appliance_id}/power")
+def update_appliance_power(appliance_id: str, req: AppliancePowerRequest) -> Dict[str, Any]:
+    if appliance_id not in twin_runtime.app_loc_map:
+        raise HTTPException(status_code=404, detail="Appliance not found")
+    bid, _, _ = twin_runtime.app_loc_map[appliance_id]
+    b_cfg = twin_runtime.config.buildings[bid]
+    target = next((a for a in b_cfg.appliances if a.appliance_id == appliance_id), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail="Appliance config missing")
+
+    with twin_runtime.lock:
+        target.rated_power_kw = round(float(req.rated_power_kw), 3)
         twin_runtime.last_state_change[appliance_id] = twin_runtime.sim.current_time.isoformat()
         twin_runtime.sim.advance_time(1)
     sync_twin_to_db()

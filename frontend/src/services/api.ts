@@ -86,6 +86,13 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ enabled }),
     }),
+
+  updateTwinAppliancePower: (applianceId: string, ratedPowerKw: number) =>
+    requestJson<any>(`/api/v1/twin/appliances/${applianceId}/power`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rated_power_kw: ratedPowerKw }),
+    }),
   controlTwinSim: (action: string, steps = 1) =>
     requestJson<any>('/api/v1/twin/control', {
       method: 'POST',

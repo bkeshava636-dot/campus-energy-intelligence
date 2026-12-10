@@ -16,6 +16,7 @@ export default function DigitalCampusTwin3D() {
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null)
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState<string>('')
+  const [editPowerKw, setEditPowerKw] = useState<string>('')
   const [webglOk, setWebglOk] = useState<boolean>(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -352,6 +353,12 @@ export default function DigitalCampusTwin3D() {
   const selectedRoom = selectedBuilding?.floors?.flatMap((f: any) => f.rooms)?.find((r: any) => r.id === selectedRoomId)
   const selectedApp = selectedRoom?.appliances?.find((a: any) => a.id === selectedAppId)
 
+  useEffect(() => {
+    if (selectedApp) {
+      setEditPowerKw(String(selectedApp.rated_power_kw))
+    }
+  }, [selectedApp?.id, selectedApp?.rated_power_kw])
+
   const handleToggleApp = async (appId: string, currentOn: boolean) => {
     try {
       const updated = await api.toggleTwinAppliance(appId, !currentOn)
@@ -359,6 +366,21 @@ export default function DigitalCampusTwin3D() {
       setError(null)
     } catch (e: any) {
       setError(e?.message || 'Failed to toggle appliance in simulator')
+    }
+  }
+
+  const handleUpdatePower = async (appId: string) => {
+    const val = Number(editPowerKw)
+    if (!Number.isFinite(val) || val <= 0 || val > 100) {
+      setError('Rated power must be between 0.01 and 100 kW')
+      return
+    }
+    try {
+      const updated = await api.updateTwinAppliancePower(appId, val)
+      setHierarchy(updated)
+      setError(null)
+    } catch (e: any) {
+      setError(e?.message || 'Failed to update appliance power')
     }
   }
 
@@ -435,6 +457,23 @@ export default function DigitalCampusTwin3D() {
               <div>Category: {selectedApp.category}</div>
               <div>State: {selectedApp.operating_state}</div>
               <div>Rated: {selectedApp.rated_power_kw} kW | Actual: {selectedApp.actual_power_kw} kW</div>
+              <div className="flex items-center gap-2 pt-1">
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  max="100"
+                  value={editPowerKw}
+                  onChange={(e) => setEditPowerKw(e.target.value)}
+                  className="w-24 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white"
+                />
+                <button
+                  onClick={() => handleUpdatePower(selectedApp.id)}
+                  className="flex-1 rounded bg-emerald-600 py-1 font-semibold text-white hover:bg-emerald-500"
+                >
+                  Save Power (kW)
+                </button>
+              </div>
               <button
                 onClick={() => handleToggleApp(selectedApp.id, selectedApp.operating_state === 'ON')}
                 className="w-full rounded bg-sky-600 py-1.5 font-semibold text-white hover:bg-sky-500"

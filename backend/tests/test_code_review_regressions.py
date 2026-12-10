@@ -110,3 +110,20 @@ def test_simulator_reset_clears_active_scenarios():
         res = client.post("/api/v1/twin/control", json={"action": "reset"})
         assert res.status_code == 200
         assert len(res.json()["alerts"]) == 0
+
+
+def test_twin_update_appliance_power():
+    with TestClient(app) as client:
+        h = client.get("/api/v1/twin/hierarchy").json()
+        first_b = h["buildings"][0]
+        first_app_id = first_b["floors"][0]["rooms"][0]["appliances"][0]["id"]
+
+        r_bad = client.patch(f"/api/v1/twin/appliances/{first_app_id}/power", json={"rated_power_kw": -1.0})
+        assert r_bad.status_code == 422
+
+        r_ok = client.patch(f"/api/v1/twin/appliances/{first_app_id}/power", json={"rated_power_kw": 2.75})
+        assert r_ok.status_code == 200
+        b_after = next(b for b in r_ok.json()["buildings"] if b["id"] == first_b["id"])
+        apps = [a for f in b_after["floors"] for r in f["rooms"] for a in r["appliances"]]
+        updated_app = next(a for a in apps if a["id"] == first_app_id)
+        assert updated_app["rated_power_kw"] == 2.75
